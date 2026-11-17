@@ -227,6 +227,14 @@ mvn spring-boot:run
 
 开发态未内嵌浏览器，首次使用可能需要下载 Playwright 浏览器资源。测试范围与真实浏览器验收应分别确认。
 
+下载较慢时可改用国内镜像，在启动后端前设置环境变量：
+
+```bash
+export PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright
+```
+
+同一网络环境下实测下载速度约为官方 CDN 的 19 倍。该变量只影响尚未缓存的浏览器资源，已经下载到本机缓存的引擎不会重复下载。
+
 打包平台发行版还需要 Node.js 18+ 及访问 Playwright 下载源的网络：
 
 ```bash

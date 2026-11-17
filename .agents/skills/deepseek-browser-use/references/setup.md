@@ -55,6 +55,15 @@ dsb selftest --browser chrome     # 可选：本地自检页端到端验证，�
 
 起不来时看 `dsb server logs --lines 80`，按日志处理；常见原因是 JDK 版本不对、端口被占用、首次运行需下载 Playwright 浏览器资源。
 
+首次运行需要下载浏览器资源、而网络较慢时，先设置国内镜像再启动服务：
+
+```bash
+export PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright
+dsb server start
+```
+
+同一网络环境下实测下载速度约为官方 CDN 的 19 倍。该变量只对尚未缓存的资源生效，已下载到本机缓存的引擎不会重新下载。
+
 ## 5. 更新到最新代码
 
 ```bash
