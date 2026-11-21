@@ -35,7 +35,7 @@ type argSpec struct {
 // commandNames 子命令名。
 //
 // start / close 既是子命令**也是**服务端方法名,不能一律当成误用(见 subcommandMisuseHint)。
-var commandNames = []string{"report", "attach", "targets", "health", "methods", "list_methods", "config", "tasks", "last", "recipes", "start", "close",
+var commandNames = []string{"report", "attach", "targets", "health", "methods", "list_methods", "config", "tasks", "last", "history", "recipes", "start", "close",
 	"diagnose", "cancel", "profiles", "profile", "shutdown", "run", "batch", "job", "upload", "uploads", "state", "js", "selftest", "server"}
 
 // These subcommands are also valid server methods when used with run.
@@ -54,6 +54,7 @@ var commandHelp = map[string]string{
 	"config":       "服务端生效配置",
 	"tasks":        "当前活着的任务",
 	"last":         "读取本会话最近响应;显式 --id 按任务筛选",
+	"history":      "按方法回查最近的请求/响应记录(--method 过滤,--json 选第几条重放)",
 	"recipes":      "配方列表;--run 直接跑一个",
 	"profiles":     "列出可用浏览器 profiles",
 	"profile":      "管理 profiles: list / clone / delete",
@@ -139,6 +140,14 @@ var subcommandSpecs = map[string][]argSpec{
 		{names: []string{"--url"}, dest: "target_url", takesValue: true, help: "Exact target URL"},
 	},
 	"cancel":       {{names: []string{"command_id"}, dest: "command_id", metavar: "COMMAND_ID", help: "Command ID from diagnose (not task ID or job ID)"}},
+	"history": {
+		{names: []string{"--method"}, dest: "method", takesValue: true, metavar: "METHOD",
+			help: "只列这个方法的记录,例如 click_element_by_index"},
+		{names: []string{"--limit"}, dest: "limit", takesValue: true, metavar: "N",
+			help: "最多列几条(默认 10)"},
+		{names: []string{"--index"}, dest: "index", takesValue: true, metavar: "N",
+			help: "选中列表里第 N 条(0 基)时重放它的完整响应,与 last 的行为一致"},
+	},
 	"methods":      methodsSpecs,
 	"list_methods": methodsSpecs,
 	"recipes": {
@@ -369,6 +378,7 @@ type Args struct {
 	Yes         bool
 	Lines       *int
 	Note        *string
+	Limit       *int
 }
 
 // specsFor 拼出某个子命令认识的**全部**选项:通用 + 专属 + (按需)输出开关。
@@ -856,6 +866,9 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 	}
 	args.Var = repeated["var"]
 	args.Param = repeated["param"]
+	if args.Limit, err = readInt("limit"); err != nil {
+		return err
+	}
 
 	args.NoRecord = flags["no_record"]
 	args.NoAutoStart = flags["no_auto_start"]

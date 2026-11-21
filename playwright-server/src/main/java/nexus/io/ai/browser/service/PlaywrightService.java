@@ -2490,8 +2490,12 @@ public class PlaywrightService {
         dialog.accept();
       }
     });
-    listen(inst, page, page::onConsoleMessage, page::offConsoleMessage, msg -> addBounded(inst.consoleLogs, msg.type() + ": " + msg.text()));
-    listen(inst, page, page::onPageError, page::offPageError, error -> addBounded(inst.pageErrors, error));
+    // 日志行尾部带 @tab <url片段>:多页签任务(弹窗同属一个任务)的日志混在一个列表里,
+    // 没有来源标记就分不清哪条是谁打的(get_console_logs 的 tab 参数按这个标记过滤)
+    listen(inst, page, page::onConsoleMessage, page::offConsoleMessage,
+        msg -> addBounded(inst.consoleLogs, msg.type() + ": " + msg.text() + " @tab " + tabLabel(page)));
+    listen(inst, page, page::onPageError, page::offPageError,
+        error -> addBounded(inst.pageErrors, error + " @tab " + tabLabel(page)));
     // 下载刻意**不在这里注册 page.onDownload**:Playwright Java 的 Page 级事件在客户端是挂到
     // **上下文**上再按页过滤的,每个页签注册一次就会不断累积上下文级监听器;而上下文事件分发一旦碰到
     // 已经释放的对象就会抛 `Object doesn't exist: response@…`,并在**后续任意一次 API 调用**上重抛
@@ -2842,6 +2846,33 @@ public class PlaywrightService {
 
   /** Sites log whole payloads to the console; one such line must not dominate every later response. */
   private static final int MAX_LOG_LINE_CHARS = 4000;
+
+  /**
+   * 日志行的页签标签:取 url 最后一段路径(如 {@code rtcCall}),没有路径就用主机名
+   *
+   * <p>
+   * 多页签任务的控制台日志混在一个列表里,没有来源标记就分不清哪条是谁打的
+   * (get_console_logs 的 tab 参数按这个标记过滤,跨页签流程不用再 switch_tab 之后再查)。
+   */
+  private static String tabLabel(Page page) {
+    String url = safeUrl(page);
+    if (url == null || url.isBlank()) {
+      return "unknown";
+    }
+    // 去掉 query/hash 后取最后一段非空路径;整个路径都没有(根路径)就退回主机名
+    String path = url.split("[?#]", 2)[0];
+    String[] segments = path.split("/");
+    for (int i = segments.length - 1; i >= 0; i--) {
+      if (!segments[i].isBlank()) {
+        return segments[i];
+      }
+    }
+    try {
+      return new java.net.URI(url).getHost() != null ? new java.net.URI(url).getHost() : "unknown";
+    } catch (java.net.URISyntaxException e) {
+      return "unknown";
+    }
+  }
 
   private static void addBoundedRequest(List<Kv> list, Kv item) {
     synchronized (list) {
@@ -6167,6 +6198,10 @@ public class PlaywrightService {
 
   private void describeNewTab(BrowserInstance inst, Page opened, Kv data) {
     inst.page = opened;
+    // 快照是按页签拍的:弹窗页生效后旧页签的索引必须作废,否则点击回执带出 newTab 后
+    // 直接 get_interactive_map 读到的还是旧页签的快照(与 switchTab 的失效逻辑一致)
+    inst.domState = null;
+    inst.snapshotInvalidated = true;
     activate(opened);
     try {
       opened.waitForLoadState(LoadState.DOMCONTENTLOADED,
@@ -8716,7 +8751,9 @@ public class PlaywrightService {
       return null;
     }
     if (count == 0) {
-      return null;
+      // 文本候选为 0 时回退到图标语义匹配:纯图标按钮(如通话入口)innerText 为空,
+      // 语义全在 aria-label/title 与 svg use href 上,「语音」「phone」这类查询应能命中
+      return resolveByIcon(inst, text, exact);
     }
     String marker = "data-br-hit-" + System.nanoTime();
     try {
@@ -8735,6 +8772,87 @@ public class PlaywrightService {
     }
     return new TextHit(candidates.first(), null);
   }
+
+  /**
+   * 图标语义定位:文本候选为 0 时的回退(见 {@link #resolveByText})
+   *
+   * <p>
+   * 纯图标按钮 innerText 为空,语义在 aria-label/title(含最近带 aria-label 的祖先)与 svg {@code <use>}
+   * 的 href(如 {@code #phone-telephone})上。对全页元素按同样的「可点击祖先优先」原则打分取最优,
+   * 复用同一套临时标记机制,命中方式写进回执({@code textMatch: icon}),调用方一眼可见这次不是按文本命中的。
+   */
+  private TextHit resolveByIcon(BrowserInstance inst, String text, boolean exact) {
+    String marker = "data-br-hit-" + System.nanoTime();
+    try {
+      JSONObject args = new JSONObject();
+      args.put("marker", marker);
+      args.put("query", text);
+      args.put("exact", exact);
+      Object picked = inst.page.evaluate(ICON_HIT_SCRIPT, args);
+      if (picked instanceof Map) {
+        Map<?, ?> info = (Map<?, ?>) picked;
+        return new TextHit(inst.page.locator("[" + marker + "='1']").first(), marker,
+            info.get("how") == null ? null : String.valueOf(info.get("how")), asInt(info.get("length")),
+            asInt(info.get("candidates")), Boolean.TRUE.equals(info.get("clickable")));
+      }
+    } catch (PlaywrightException e) {
+      log.debug("图标语义匹配失败:{}", briefMessage(e.getMessage()));
+    }
+    return null;
+  }
+
+  /**
+   * 图标语义候选的打分脚本
+   *
+   * <p>
+   * 候选语义 = aria-label(title) + svg use 的 href。打分元组与文本版一致:
+   * {@code [是否完全相等, 是否有可点击祖先, 是否可见, 语义长度]},按字典序取最小。
+   * how 返回 {@code icon:exact / icon:contains},与文本命中的 exact/contains 区分开。
+   */
+  private static final String ICON_HIT_SCRIPT = """
+      (args) => {
+        const norm = (s) => String(s == null ? '' : s).replace(/\\s+/g, ' ').trim().toLowerCase();
+        const nq = norm(args.query);
+        const clickableSel = 'a,button,[role=button],input[type=button],input[type=submit],[onclick]';
+        let best = null, bestScore = null, bestHow = null, bestClickable = false, candidates = 0;
+        const all = document.querySelectorAll('*');
+        for (const e of all) {
+          if (!e.querySelector || !(e.querySelector('use') || e.getAttribute('aria-label') || e.getAttribute('title'))) continue;
+          let label = e.getAttribute('aria-label') || e.getAttribute('title') || '';
+          if (!label) {
+            const labeled = e.closest('[aria-label]');
+            if (labeled) label = labeled.getAttribute('aria-label') || '';
+          }
+          let href = '';
+          const use = e.querySelector('use');
+          if (use) href = use.getAttribute('href') || use.getAttribute('xlink:href') || '';
+          const semantic = norm(label + ' ' + href);
+          if (!semantic) continue;
+          candidates++;
+          const hit = semantic === nq ? 'icon:exact' : (!args.exact && semantic.includes(nq) ? 'icon:contains' : null);
+          if (!hit) continue;
+          const anc = e.closest(clickableSel);
+          const target = anc || e;
+          let visible = true;
+          try {
+            const r = target.getBoundingClientRect();
+            const st = window.getComputedStyle(target);
+            visible = r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+          } catch (err) { /* 量不到几何就按可见处理 */ }
+          const score = [hit === 'icon:exact' ? 0 : 1, anc ? 0 : 1, visible ? 0 : 1, semantic.length];
+          if (!bestScore || score < bestScore) {
+            bestScore = score;
+            best = target;
+            bestHow = hit;
+            bestClickable = !!anc;
+          }
+        }
+        if (!best) return null;
+        best.setAttribute(args.marker, '1');
+        return {tag: best.tagName, how: bestHow, length: bestScore[3], candidates: candidates,
+                clickable: bestClickable};
+      }
+      """;
 
   /**
    * 文本候选的打分脚本
@@ -10765,19 +10883,46 @@ public class PlaywrightService {
   }
 
   public RespBodyVo getConsoleLogs(Long browserId, String level, Integer limit) {
+    return getConsoleLogs(browserId, level, limit, null);
+  }
+
+  /**
+   * 按页签过滤控制台日志
+   *
+   * <p>
+   * 多页签任务的日志混在一个列表里,采集时每条行尾已带 {@code @tab <url最后一段>}(见
+   * {@link #tabLabel})。{@code tab} 给了就只回匹配的行(all/空 = 不过滤),跨页签流程
+   * (如弹窗里的 rtcCall)不用先 switch_tab 再查 —— 以前 get_console_logs 只能查到「当前
+   * 切换页签」的错误印象就是这么来的。
+   */
+  public RespBodyVo getConsoleLogs(Long browserId, String level, Integer limit, String tab) {
     return withInstance(browserId, inst -> {
-      List<String> logs = newestLogs(inst.consoleLogs, level, limit);
-      return RespBodyVo.ok(Kv.by("logs", logs).set("errors", newestLogs(inst.pageErrors, null, limit))
-          .set("total", inst.consoleLogs.size()));
+      java.util.function.Predicate<String> tabMatch = line -> true;
+      if (tab != null && !tab.isBlank() && !"all".equalsIgnoreCase(tab)) {
+        String marker = "@tab " + tab.trim();
+        tabMatch = line -> line.contains(marker);
+      }
+      List<String> logs = newestLogs(inst.consoleLogs, level, limit, tabMatch);
+      List<String> errors = newestLogs(inst.pageErrors, null, limit, tabMatch);
+      Kv data = Kv.by("logs", logs).set("errors", errors).set("total", inst.consoleLogs.size());
+      if (tab != null && !tab.isBlank() && !"all".equalsIgnoreCase(tab)) {
+        data.set("tabFilter", tab.trim());
+      }
+      return RespBodyVo.ok(data);
     });
   }
 
   /** Console lines are stored as "type: text", so a level filter is a prefix match. */
   private static List<String> newestLogs(List<String> source, String level, Integer limit) {
+    return newestLogs(source, level, limit, line -> true);
+  }
+
+  private static List<String> newestLogs(List<String> source, String level, Integer limit,
+      java.util.function.Predicate<String> extra) {
     List<String> matched = new ArrayList<>();
     synchronized (source) {
       for (String line : source) {
-        if (level == null || level.isBlank() || line.startsWith(level + ":")) {
+        if ((level == null || level.isBlank() || line.startsWith(level + ":")) && extra.test(line)) {
           matched.add(line);
         }
       }
@@ -11405,7 +11550,7 @@ public class PlaywrightService {
    * <p>
    * 索引仍然来自最近一次 get_browser_state;没有快照时直接报错。
    */
-  public RespBodyVo getInteractiveMap(Long browserId) {
+  public RespBodyVo getInteractiveMap(Long browserId, String filter) {
     return withInstance(browserId, inst -> {
       if (inst.domState == null) {
         // 以前这里直接失败,要求调用方「先调 get_browser_state」——多一次往返,而且很容易漏。
@@ -11416,10 +11561,40 @@ public class PlaywrightService {
         }
       }
       List<Kv> items = interactiveElements(inst);
-      return RespBodyVo.ok(Kv.by("count", items.size()).set("elements", items)
+      int total = items.size();
+      List<Kv> filtered = filterElements(items, filter);
+      return RespBodyVo.ok(Kv.by("count", filtered.size()).set("total", total)
+          .set("filter", filter == null || filter.isBlank() ? null : filter)
+          .set("elements", filtered)
           .set("source", "get_browser_state 快照(索引与 click_element_by_index / input_text / "
               + "check_element_by_index 等按索引命令共用)"));
     });
+  }
+
+  /**
+   * 按子串过滤元素清单(不区分大小写,作用于多个常用字段)
+   *
+   * <p>
+   * 长页面上 get_interactive_map 会返回几百个元素,调用方往往只要某一类图标或某个文本的 index/rect。
+   * 这里对 {@code iconHref}、{@code iconLabel}、{@code text}、{@code id}、{@code className}、{@code xpath}
+   * 做子串匹配,空/空白过滤条件返回原清单。索引原样保留,过滤结果可直接喂给按索引命令。
+   */
+  private static List<Kv> filterElements(List<Kv> items, String filter) {
+    if (filter == null || filter.isBlank()) {
+      return items;
+    }
+    String needle = filter.toLowerCase();
+    List<Kv> out = new ArrayList<>();
+    for (Kv item : items) {
+      for (String key : new String[] {"iconHref", "iconLabel", "text", "id", "className", "xpath"}) {
+        Object value = item.get(key);
+        if (value != null && value.toString().toLowerCase().contains(needle)) {
+          out.add(item);
+          break;
+        }
+      }
+    }
+    return out;
   }
 
   /**

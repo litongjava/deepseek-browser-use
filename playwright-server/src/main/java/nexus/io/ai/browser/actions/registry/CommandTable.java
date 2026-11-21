@@ -316,7 +316,7 @@ public class CommandTable {
     // 一律用真实鼠标点,并且点完校验弹窗数量是否真的减少
     put("close_modal", "which:string title:string button:string", (svc, id, a) -> svc.closeModal(id, optStr(a, "which"), optStr(a, "title"),
         optStr(a, "button")));
-    put("get_console_logs", "level:string limit:integer", (svc, id, a) -> svc.getConsoleLogs(id, optStr(a, "level"), a.getInteger("limit")));
+    put("get_console_logs", "level:string limit:integer tab:string", (svc, id, a) -> svc.getConsoleLogs(id, optStr(a, "level"), a.getInteger("limit"), optStr(a, "tab")));
     // One call that answers "why did this page not render": failed requests, HTTP errors, console, CSP, blank content.
     put("get_page_diagnostics", "limit:integer", (svc, id, a) -> svc.getPageDiagnostics(id, a.getInteger("limit")));
     put("clear_console_logs", "", (svc, id, a) -> svc.clearConsoleLogs(id));
@@ -337,7 +337,7 @@ public class CommandTable {
         a.getBoolean("includeRequests"), optStr(a, "requestFilter")));
     put("diff_dom_text", "highlight:boolean viewportExpansion:integer",
         (svc, id, a) -> svc.diffDomText(id, a.getBoolean("highlight"), a.getInteger("viewportExpansion")));
-    put("get_interactive_map", "", (svc, id, a) -> svc.getInteractiveMap(id));
+    put("get_interactive_map", "filter:string", (svc, id, a) -> svc.getInteractiveMap(id, optStr(a, "filter")));
     // 一次读回整张表单:每个控件的标签/值/可见性/禁用/只读/校验错误 + 错误清单(密码字段不返回值)
     put("get_form_state", "selector:string includeHidden:boolean max:integer", (svc, id, a) -> svc.getFormState(id, optStr(a, "selector"), a.getBoolean("includeHidden"),
         a.getInteger("max")));

@@ -269,6 +269,9 @@ func buildBackend(repoDir string, out *Printer) (string, error) {
 	if err := copyFile(built, artifact); err != nil {
 		return "", transportErrorf("拷进 release 目录失败:%v", err)
 	}
+	if warning := thinJarWarning(artifact); warning != "" {
+		out.Warn(warning)
+	}
 	out.Line(fmt.Sprintf("已构建并归档:%s(commit %s)", artifact, shortCommit(commit)))
 	return artifact, nil
 }

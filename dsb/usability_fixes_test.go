@@ -41,10 +41,13 @@ func quietPrinter() *Printer {
 func TestWaitForIdleNeedsTwoEmptyReads(t *testing.T) {
 	counts := []int{1, 0, 1, 0, 0}
 	reads := 0
-	read := func(string) (int, int, error) {
+	read := func(string) (int, []activeTask, error) {
 		value := counts[reads]
 		reads++
-		return value, 0, nil
+		if value == 0 {
+			return 0, nil, nil
+		}
+		return value, []activeTask{{id: value}}, nil
 	}
 	code, err := waitForIdle("x", 100, "restart", quietPrinter(), read, func(time.Duration) {})
 	if err != nil || code != ExitOK {
@@ -56,7 +59,9 @@ func TestWaitForIdleNeedsTwoEmptyReads(t *testing.T) {
 }
 
 func TestWaitForIdleGivesUpWithoutActing(t *testing.T) {
-	read := func(string) (int, int, error) { return 2, 0, nil }
+	read := func(string) (int, []activeTask, error) {
+		return 2, []activeTask{{id: 1}, {id: 2}}, nil
+	}
 	code, err := waitForIdle("x", 4, "restart", quietPrinter(), read, func(time.Duration) {})
 	if err != nil || code != ExitBusiness {
 		t.Fatalf("a busy service must refuse: code=%d err=%v", code, err)
@@ -64,7 +69,7 @@ func TestWaitForIdleGivesUpWithoutActing(t *testing.T) {
 }
 
 func TestWaitForIdleStopsWhenServiceIsGone(t *testing.T) {
-	read := func(string) (int, int, error) { return 0, 0, errors.New("gone") }
+	read := func(string) (int, []activeTask, error) { return 0, nil, errors.New("gone") }
 	code, err := waitForIdle("x", 4, "stop", quietPrinter(), read, func(time.Duration) {})
 	if err != nil || code != ExitOK {
 		t.Fatalf("code=%d err=%v", code, err)

@@ -317,6 +317,17 @@ func cmdRun(client CommandAPI, args *Args, out *Printer) (int, error) {
 			params.Delete("key")
 		}
 	}
+	// 别名容错:get_screenshot -> screenshot(服务端只认 screenshot,实测每次都敲错);
+	// execute_js 的参数名 script -> body(服务端只认 body|bodyFile,常见误敲是 script=)
+	if method == "get_screenshot" {
+		method = "screenshot"
+	}
+	if method == "execute_js" {
+		if val, ok := params.Get("script"); ok {
+			params.Set("body", val)
+			params.Delete("script")
+		}
+	}
 	response, err := client.Command(method, params, nil, 0, "")
 	if err != nil {
 		return 0, err
@@ -719,6 +730,157 @@ func cmdLast(client *Client, args *Args, out *Printer) (int, error) {
 	}
 	out.JSON(value)
 	return ExitOK, nil
+}
+
+// cmdHistory 按方法名回查最近的请求/响应记录
+//
+// 以前找某次点击的回执只能翻 logs/agent/<会话>/ 下的编号文件(4034 恰好是 list_profiles
+// 不是点击),steps.log 还是 grep 需要 -a 的二进制格式。这里直接扫 .req.json 按方法过滤,
+// 每条给出序号、方法、ok、错误摘要、耗时,--json 输出完整信封,--index 选第几条。
+func cmdHistory(client *Client, args *Args, out *Printer) (int, error) {
+	entries, err := os.ReadDir(client.RecordDir)
+	if err != nil {
+		return 0, usageErrorf("还没有任何记录:%s", client.RecordDir)
+	}
+	method := ""
+	if args.Method != nil {
+		method = *args.Method
+	}
+	limit := 10
+	if args.Limit != nil && *args.Limit > 0 {
+		limit = *args.Limit
+	}
+	type record struct {
+		index     int
+		res       string
+		req       string
+		method    string
+		ok        bool
+		summary   string
+		elapsedMs int
+	}
+	// 序号倒着收集(最新的在前),按方法过滤,取前 limit 条
+	type hit struct {
+		index int
+		res   string
+	}
+	hits := []hit{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".res.json") {
+			continue
+		}
+		idx := -1
+		if match := recordIndexPattern.FindStringSubmatch(entry.Name()); match != nil {
+			idx, _ = strconv.Atoi(match[1])
+		}
+		if idx < 0 {
+			continue
+		}
+		if args.ID != nil && !recordBelongsToTask(client.RecordDir, entry.Name(), client.TaskID) {
+			continue
+		}
+		hits = append(hits, hit{index: idx, res: entry.Name()})
+	}
+	// 序号降序:最新在前
+	sort.Slice(hits, func(i, j int) bool { return hits[i].index > hits[j].index })
+	summary := []map[string]any{}
+	for _, h := range hits {
+		if len(summary) >= limit {
+			break
+		}
+		text, readErr := readLocalFile(filepath.Join(client.RecordDir, h.res))
+		if readErr != nil {
+			continue
+		}
+		envelope, parseErr := DecodeJSON(text)
+		if parseErr != nil {
+			continue
+		}
+		reqText, reqErr := readLocalFile(filepath.Join(client.RecordDir, strings.TrimSuffix(h.res, ".res.json")+".req.json"))
+		if reqErr != nil {
+			continue
+		}
+		reqEnvelope, reqParseErr := DecodeJSON(reqText)
+		if reqParseErr != nil {
+			continue
+		}
+		reqMethod := ""
+		if value, ok := objGet(reqEnvelope, "method").(string); ok {
+			reqMethod = value
+		}
+		if method != "" && !strings.EqualFold(reqMethod, method) {
+			continue
+		}
+		summary = append(summary, map[string]any{
+			"index":     h.index,
+			"method":    reqMethod,
+			"ok":        objGetBool(envelope, "ok"),
+			"msg":       clipStr(pyStr(objGet(envelope, "msg")), 120),
+			"elapsedMs": objGetInt(envelope, "data.execution.elapsedMs"),
+		})
+	}
+	if len(summary) == 0 {
+		if method != "" {
+			return 0, usageErrorf("最近 %d 条记录里没有方法为 %s 的条目(%s)", limit, method, client.RecordDir)
+		}
+		return 0, usageErrorf("还没有任何记录:%s", client.RecordDir)
+	}
+	if args.Index != nil && *args.Index >= 0 && *args.Index < len(summary) {
+		// --index 选中的条目直接重放完整响应(与 last 的行为一致)
+		picked := summary[*args.Index]
+		idx, _ := picked["index"].(int)
+		name := fmt.Sprintf("%03d.res.json", idx)
+		text, readErr := readLocalFile(filepath.Join(client.RecordDir, name))
+		if readErr != nil {
+			return 0, readErr
+		}
+		envelope, parseErr := DecodeJSON(text)
+		if parseErr != nil {
+			return 0, usageErrorf("记录 #%03d 不是合法 JSON:%v", idx, parseErr)
+		}
+		out.JSON(envelope)
+		return ExitOK, nil
+	}
+	out.JSON(map[string]any{"recordDir": client.RecordDir, "count": len(summary), "records": summary})
+	return ExitOK, nil
+}
+
+// objGetBool 按点分路径读布尔值(读不到返回 false)。
+func objGetBool(envelope Value, path string) bool {
+	value := objGetPath(envelope, path)
+	flag, _ := value.(bool)
+	return flag
+}
+
+// objGetInt 按点分路径读整数(读不到返回 0)。
+func objGetInt(envelope Value, path string) int {
+	value := objGetPath(envelope, path)
+	if number, ok := value.(float64); ok {
+		return int(number)
+	}
+	return 0
+}
+
+// objGetPath 按点分路径逐层取子对象(每层必须还是对象)。
+func objGetPath(envelope Value, path string) Value {
+	current := envelope
+	for _, key := range strings.Split(path, ".") {
+		obj := asObj(current)
+		if obj == nil {
+			return nil
+		}
+		current, _ = obj.Get(key)
+	}
+	return current
+}
+
+// clipStr 按字符截断,超出部分以 … 收尾(摘要展示用)。
+func clipStr(text string, max int) string {
+	runes := []rune(text)
+	if len(runes) <= max {
+		return text
+	}
+	return string(runes[:max-1]) + "…"
 }
 
 // ------------------------------------------------------------------ 小工具

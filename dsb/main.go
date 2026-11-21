@@ -125,6 +125,8 @@ func dispatch(client *Client, args *Args, out *Printer) (int, error) {
 		return cmdTasks(client, args, out)
 	case "last":
 		return cmdLast(client, args, out)
+	case "history":
+		return cmdHistory(client, args, out)
 	case "recipes":
 		return cmdRecipes(client, args, out)
 	case "profiles", "profile":

@@ -218,6 +218,26 @@ func describeCandidate(candidate JarCandidate) string {
 	return fmt.Sprintf("%s(%s)", candidate.Path, strings.Join(parts, ", "))
 }
 
+// thinJarMinBytes 是「够不够 production fat jar」的分界:production(shade)约 54MB,
+// 默认 package 的瘦 jar 约 485KB,中间没有正常产物。
+const thinJarMinBytes = 10 << 20
+
+// thinJarWarning jar 小于分界时给一句防呆提示,否则空串。
+//
+// 实测教训:默认 mvn package 出 485KB 瘦 jar,误部署进 releases/ 后服务能起来,
+// 但所有动作都报 ClassNotFoundException,靠对比文件大小才查出原因。
+// `dsb server build` 内部走 -Pproduction 没这个问题;手工 mvn 或显式 --jar
+// 指到瘦 jar 时在这里拦一道(只警告不拦死:特殊场景允许有别的启动方式)。
+func thinJarWarning(path string) string {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() >= thinJarMinBytes {
+		return ""
+	}
+	return fmt.Sprintf("[warn] %s 只有 %s,不像 -Pproduction 打出的 fat jar(约 54MB;"+
+		"瘦 jar 里没有 shade 进来的依赖,启动后动作会全报 ClassNotFoundException)。"+
+		"用 `dsb server build` 重建,或 --jar 指到 fat jar", filepath.Base(path), humanSize(info.Size()))
+}
+
 // humanSize 把字节数写成 MB/GB。
 func humanSize(bytes int64) string {
 	switch {

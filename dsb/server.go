@@ -403,9 +403,11 @@ func cmdServerStatus(args *Args, out *Printer, endpoint Endpoint) (int, error) {
 	running := runningJar(baseURL, healthy, layout)
 	restartNeeded := running != "" && selected != "" && !samePath(running, selected)
 	activeTasks := -1
+	taskDetails := []activeTask{}
 	if healthy {
-		if count, _, taskErr := readActiveTasks(baseURL); taskErr == nil {
+		if count, details, taskErr := readTaskList(baseURL); taskErr == nil {
 			activeTasks = count
+			taskDetails = details
 		}
 	}
 
@@ -491,6 +493,9 @@ func cmdServerStatus(args *Args, out *Printer, endpoint Endpoint) (int, error) {
 	}
 	if activeTasks >= 0 {
 		out.Line(fmt.Sprintf("活动任务:%d", activeTasks))
+		for _, task := range taskDetails {
+			out.Line("  - " + describeTask(task))
+		}
 	}
 	if len(candidates) == 0 {
 		out.Line("后端 jar:没找到(跑 `dsb server build` 构建一份)")
@@ -570,24 +575,64 @@ func samePath(left string, right string) bool {
 
 // readActiveTasks returns how many tasks the service holds and how many requests they have in flight.
 func readActiveTasks(baseURL string) (int, int, error) {
+	count, _, err := readTaskList(baseURL)
+	return count, 0, err
+}
+
+// activeTask 是 list_tasks 里一个任务的摘要(id/title/inflight)。
+type activeTask struct {
+	id       int
+	title    string
+	inflight int
+}
+
+// readTaskList 拉回活动任务明细:status 把「哪个任务在挡 restart」直接说出来,
+// restart --when-idle 等待时也用它打印进度,不用再单独查一次 tasks。
+func readTaskList(baseURL string) (int, []activeTask, error) {
 	client, err := NewClient(ClientOptions{BaseURL: baseURL, TaskID: DefaultTaskID,
 		Timeout: 5, Session: "", Record: false, AutoStart: false})
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
 	response, err := client.Command("list_tasks", NewObj(), nil, 5, "list_tasks")
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
 	if !response.Ok() {
-		return 0, 0, fmt.Errorf("list_tasks failed: %s", response.Msg())
+		return 0, nil, fmt.Errorf("list_tasks failed: %s", response.Msg())
 	}
 	tasks := asArray(objGet(response.Data(), "tasks"))
 	inflight := 0
+	details := make([]activeTask, 0, len(tasks))
 	for _, task := range tasks {
-		inflight += healthIntField(asObj(task), "inflight")
+		obj := asObj(task)
+		item := activeTask{id: healthIntField(obj, "id"), title: healthTextField(obj, "title"),
+			inflight: healthIntField(obj, "inflight")}
+		inflight += item.inflight
+		details = append(details, item)
 	}
-	return len(tasks), inflight, nil
+	return len(tasks), details, nil
+}
+
+// describeTask 一行任务的摘要:「#id 标题(inflight=N)」;标题空时只给 id。
+func describeTask(task activeTask) string {
+	text := fmt.Sprintf("#%d", task.id)
+	if task.title != "" {
+		text += " " + clipStr(task.title, 60)
+	}
+	if task.inflight > 0 {
+		text += fmt.Sprintf("(%d 个请求在途)", task.inflight)
+	}
+	return text
+}
+
+// describeTasks 多行任务摘要,空清单返回空串。
+func describeTasks(details []activeTask) string {
+	lines := make([]string, 0, len(details))
+	for _, task := range details {
+		lines = append(lines, "  - "+describeTask(task))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // idlePollSeconds and idleConfirmations: a task list that empties for one poll is often just a handover between tasks.
@@ -605,7 +650,7 @@ func guardActiveTasks(args *Args, out *Printer, endpoint Endpoint, action string
 	if args.Force || !endpoint.Local || !probeHealth(endpoint.BaseURL) {
 		return ExitOK, nil
 	}
-	count, _, err := readActiveTasks(endpoint.BaseURL)
+	count, details, err := readTaskList(endpoint.BaseURL)
 	if err != nil {
 		// A service too old or too broken to list tasks must still be stoppable.
 		out.Warn("[warn] 读不到任务列表,无法确认是否有活动任务:" + err.Error())
@@ -616,23 +661,27 @@ func guardActiveTasks(args *Args, out *Printer, endpoint Endpoint, action string
 	}
 	if !args.WhenIdle {
 		out.Warn(fmt.Sprintf("这个服务还有 %d 个活动任务,%s 会中断它们。没有执行 %s。"+
-			"等它们结束用 --when-idle,确定要中断用 --force", count, action, action))
+			"等它们结束用 --when-idle,确定要中断用 --force\n%s", count, action, action,
+			describeTasks(details)))
 		return ExitBusiness, nil
 	}
 	timeout := defaultIdleTimeout
 	if args.IdleTimeout != nil {
 		timeout = *args.IdleTimeout
 	}
-	out.Line(fmt.Sprintf("等待 %d 个活动任务结束(最多 %.0f 秒)...", count, timeout))
-	return waitForIdle(endpoint.BaseURL, timeout, action, out, readActiveTasks, time.Sleep)
+	out.Line(fmt.Sprintf("等待 %d 个活动任务结束(最多 %.0f 秒):", count, timeout))
+	out.Line(describeTasks(details))
+	return waitForIdle(endpoint.BaseURL, timeout, action, out, readTaskList, time.Sleep)
 }
 
 // waitForIdle polls until the service stays empty; the read and sleep functions are injected for tests.
+// 等待期间每次轮询都打印当前还剩哪些任务,卡住时不用再单独查 tasks。
 func waitForIdle(baseURL string, timeout float64, action string, out *Printer,
-	read func(string) (int, int, error), sleep func(time.Duration)) (int, error) {
+	read func(string) (int, []activeTask, error), sleep func(time.Duration)) (int, error) {
 	confirmed := 0
+	lastDescription := ""
 	for waited := 0.0; ; waited += idlePollSeconds {
-		count, _, err := read(baseURL)
+		count, details, err := read(baseURL)
 		if err != nil {
 			// The service may have gone away by itself; the caller's stop handles that case.
 			return ExitOK, nil
@@ -644,6 +693,12 @@ func waitForIdle(baseURL string, timeout float64, action string, out *Printer,
 			}
 		} else {
 			confirmed = 0
+			// 只在任务清单变化时再打一行,免得每 2 秒刷一屏
+			if description := describeTasks(details); description != lastDescription {
+				out.Line(fmt.Sprintf("还有 %d 个活动任务:", count))
+				out.Line(description)
+				lastDescription = description
+			}
 		}
 		if waited >= timeout {
 			out.Warn(fmt.Sprintf("等了 %.0f 秒仍有 %d 个活动任务。没有执行 %s", timeout, count, action))

@@ -176,6 +176,9 @@ func startBackend(repoDir string, port int, engine string, jar string, timeout f
 	layout.Jar = jarPath
 	// 明确说清用的是哪一份 —— 三处候选含义不同,「跑的是哪份」是排查的第一个问题
 	out.Line("用的是:" + describeJar(repoDir, jar, jarPath))
+	if warning := thinJarWarning(jarPath); warning != "" {
+		out.Warn(warning)
+	}
 	if err := os.MkdirAll(filepath.Dir(layout.pidFile()), 0o755); err != nil {
 		return false, usageErrorf("建不了日志目录:%v", err)
 	}
