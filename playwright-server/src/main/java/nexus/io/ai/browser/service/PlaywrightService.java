@@ -6119,7 +6119,7 @@ public class PlaywrightService {
       return !expect;
     }
     boolean unchanged = Boolean.FALSE.equals(data.getBoolean("changed"));
-    long window = timeoutMs != null ? timeoutMs : expect ? 10000 : unchanged ? 1000 : 0;
+    long window = timeoutMs != null ? timeoutMs : expect ? 10000 : unchanged ? 2500 : 0;
     Page opened = awaitNewTab(inst, tabCountBefore, window);
     if (opened != null) {
       describeNewTab(inst, opened, data);
@@ -6135,6 +6135,9 @@ public class PlaywrightService {
     }
     if (unchanged && !expect) {
       data.set("popupNote", "没有观察到页面变化或新页签，但新页签可能晚到：重复点击前先 get_tabs 或 wait_for_new_tab。");
+      // 结构化的下一步建议:CLI 投影把它放进 nextStep,比夹在注释里更显眼,
+      // 避免调用方在 2.5s 兜底窗口之后仍凭感觉重复点击
+      data.set("nextStep", "wait_for_new_tab 或 get_tabs 确认弹窗是否晚到;确认未开才允许重复点击");
     }
     return !expect;
   }
@@ -6738,6 +6741,11 @@ public class PlaywrightService {
         return RespBodyVo.fail("switch_tab 页签索引越界: " + pageIndex);
       }
       inst.page = pages.get(pageIndex);
+      // 快照是按页签拍的:切页签后不失效,interactiveElements/get_browser_state 还会拿旧页签的
+      // 索引与坐标回答新页签(实测踩过:切到弹出的通话页签后元素 rect/className 全是 None)。
+      // 与快照失败时的处理一致,留给下一次快照命令按新页签重建。
+      inst.domState = null;
+      inst.snapshotInvalidated = true;
       // 有头模式下把页签带到最前,否则人工看到的还是原来那个页签
       activate(inst.page);
       return RespBodyVo.ok();
@@ -11531,9 +11539,19 @@ public class PlaywrightService {
       + " const rect = e.getBoundingClientRect();"
       + " const info = probe(e);"
       + " const traces = info && info.traces ? info.traces : [];"
+      // 图标按钮没有文字,语义全在内层 svg 上:取 <use> 的 href(#图标名)、aria-label、title,
+      // 让 click_element_by_text / by_role 能按「电话/视频」这类语义命中纯图标按钮,
+      // 不必再手写 execute_js 探 DOM(实测 HuLa 通话入口就是这么找到的)
+      + " const inner = e.querySelector ? e.querySelector('use') : null;"
+      + " const iconHref = inner ? (inner.getAttribute('href') || inner.getAttribute('xlink:href')) : null;"
+      + " const labeled = e.closest ? e.closest('[aria-label]') : null;"
+      + " const iconLabel = e.getAttribute('aria-label') || e.getAttribute('title')"
+      + "   || (labeled ? labeled.getAttribute('aria-label') : null);"
       + " return { tag: e.tagName, id: e.id || null,"
       + " className: typeof e.className === 'string' ? e.className : null,"
       + " href: e.getAttribute ? e.getAttribute('href') : null,"
+      + " iconHref: iconHref || null,"
+      + " iconLabel: iconLabel || null,"
       + " name: e.getAttribute ? e.getAttribute('name') : null,"
       + " type: e.getAttribute ? e.getAttribute('type') : null,"
       + " value: (e.value === undefined ? null : String(e.value).slice(0, 120)),"

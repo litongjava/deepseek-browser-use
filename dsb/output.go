@@ -133,7 +133,7 @@ func (p *Printer) Response(response *Response, label string, hasIndex bool, inde
 			detail = " msg=" + message + detail
 		}
 		if p.Mode == "compact" {
-			for _, key := range []string{"result", "expectResult", "readback", "newTab", "hint", "warning", "popupNote", "execution"} {
+			for _, key := range []string{"result", "expectResult", "readback", "newTab", "hint", "warning", "popupNote", "nextStep", "execution"} {
 				if value := objGet(response.Data(), key); value != nil {
 					detail += " " + key + "=" + compactText(EncodeJSON(redactCookieRecords(value), encCompact), 600)
 				}
