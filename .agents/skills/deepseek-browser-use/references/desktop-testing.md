@@ -38,3 +38,18 @@ dsb report --record-dir logs/agent/native-test --out report.json --markdown repo
 报告只读已有记录，不操作浏览器。JSON 保留响应证据、命令/动作/业务状态及成功、失败、跳过、未知计数；Markdown 是证据索引。缺响应和未知动作不补成成功；新脱敏记录保留协议状态，detailsRedacted 不再强制将命令标为未知，旧记录无法恢复的细节仍为未知；执行前被拒绝（`ok:false`、`actionStatus:not-started`）计为失败，`actionStatus:unknown` 仍计未知，每步附 `actionStatus` 和 `errorCode`。未记录用例无法推断；截图路径不证明图片存在或完整，按 [测试与证据](testing-evidence.md) 核验。版本、时间及真实/模拟身份缺失时仍是未知。
 
 连接信息中 `attachment` 是固定快照（targetId、attachedUrl、attachedAt），`page` 是本次观测（currentUrl、title、observedAt、available）。旧 url 字段仅为兼容保留，表示连接时地址；页面恢复不更新 attachment。environment 仍为 unknown，只有独立业务证据才能证明应用使用真实后端。报告按 children 展开 batch，明确执行和未执行；不能从缺失记录补造成功。
+
+## Android WebView 接入（`--adb` + `--package`）
+
+用于已开启 `WebView.setWebContentsDebuggingEnabled(true)` 的 Android debug 构建（Tauri Android 或原生 WebView 应用；仅在 `BuildConfig.DEBUG` 下开启，release 包不得开启）。`dsb` 会自动查找目标进程 PID 与 `@webview_devtools_remote_<pid>`，分配空闲本地端口建立 `adb forward`，探测 `/json/version`（或 `/json/list`）后再附着，无需手动转发端口：
+
+```powershell
+dsb --id 2001 targets --adb <serial> --package <pkg> --json
+dsb --id 2001 attach --adb <serial> --package <pkg> --url http://tauri.localhost/mobile/login --json
+dsb --id 2001 state --text-only
+dsb --id 2001 close
+```
+
+- `--endpoint` 与 `--adb`/`--package` 互斥；`--adb` 与 `--package` 必须成对传入，且写在子命令（`targets`/`attach`）之后。
+- `targets` 会在命令结束时立即移除临时 `adb forward`；`attach` 会按任务 ID 记录转发端口，待 `close` 或 `shutdown` 时自动移除（失败时立即清理）。`close` 只断开连接并移除转发，不关闭手机端 App。
+- 发现或转发失败时返回 `actionStatus:not-started`、`retrySafe:true`，错误码包括 `ADB_UNAVAILABLE`、`ANDROID_WEBVIEW_NOT_FOUND`、`ANDROID_WEBVIEW_DEBUG_OFF`、`ADB_FORWARD_FAILED`、`CDP_DISCOVERY_FAILED`。

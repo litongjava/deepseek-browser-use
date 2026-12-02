@@ -133,9 +133,15 @@ var methodsSpecs = []argSpec{{names: []string{"filter"}, dest: "filter", takesVa
 // subcommandSpecs 是每个子命令的专属选项与位置参数。
 var subcommandSpecs = map[string][]argSpec{
 	"report":  {{names: []string{"--markdown"}, dest: "markdown", takesValue: true, help: "Also write a Markdown evidence index"}},
-	"targets": {{names: []string{"--endpoint"}, dest: "endpoint", takesValue: true, help: "External CDP HTTP or WebSocket endpoint"}},
+	"targets": {
+		{names: []string{"--endpoint"}, dest: "endpoint", takesValue: true, help: "External CDP HTTP or WebSocket endpoint"},
+		{names: []string{"--adb"}, dest: "adb", takesValue: true, metavar: "SERIAL", help: "Android device serial; pair with --package to auto-forward WebView CDP"},
+		{names: []string{"--package"}, dest: "package", takesValue: true, metavar: "PACKAGE", help: "Android package name; pair with --adb to auto-forward WebView CDP"},
+	},
 	"attach": {
 		{names: []string{"--endpoint"}, dest: "endpoint", takesValue: true, help: "External CDP HTTP or WebSocket endpoint"},
+		{names: []string{"--adb"}, dest: "adb", takesValue: true, metavar: "SERIAL", help: "Android device serial; pair with --package to auto-forward WebView CDP"},
+		{names: []string{"--package"}, dest: "package", takesValue: true, metavar: "PACKAGE", help: "Android package name; pair with --adb to auto-forward WebView CDP"},
 		{names: []string{"--target-id"}, dest: "target_id", takesValue: true, help: "Exact CDP target ID"},
 		{names: []string{"--url"}, dest: "target_url", takesValue: true, help: "Exact target URL"},
 	},
@@ -295,6 +301,7 @@ var requiredPositionals = map[string][]string{
 type Args struct {
 	Markdown                                      *string
 	Endpoint, TargetID, TargetURL, Precondition   *string
+	AdbSerial, AndroidPackage                     *string
 	Fields                                        []string
 	Expect, Readback, CommandTimeoutMs, CommandID *string
 	Sensitive                                     bool
@@ -673,8 +680,24 @@ func parseArgs(argv []string) (*Args, error) {
 		}
 		args.JSON = true
 	}
-	if (args.Command == "attach" || args.Command == "targets") && (args.Endpoint == nil || *args.Endpoint == "") {
-		return nil, usageErrorf("--endpoint is required")
+	if args.Command == "attach" || args.Command == "targets" {
+		hasEndpoint := args.Endpoint != nil && *args.Endpoint != ""
+		hasAdb := args.AdbSerial != nil && *args.AdbSerial != ""
+		hasPkg := args.AndroidPackage != nil && *args.AndroidPackage != ""
+		if hasEndpoint && (hasAdb || hasPkg) {
+			return nil, usageErrorf("--endpoint cannot be combined with --adb or --package")
+		}
+		if !hasEndpoint {
+			if hasAdb && !hasPkg {
+				return nil, usageErrorf("--package is required with --adb")
+			}
+			if !hasAdb && hasPkg {
+				return nil, usageErrorf("--adb is required with --package")
+			}
+			if !hasAdb && !hasPkg {
+				return nil, usageErrorf("--endpoint is required (or specify both --adb and --package)")
+			}
+		}
 	}
 	if err := validateProfileArgs(args); err != nil {
 		return nil, err
@@ -797,6 +820,8 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 	args.Select = readString("select")
 	args.Fields = repeated["fields"]
 	args.Endpoint = readString("endpoint")
+	args.AdbSerial = readString("adb")
+	args.AndroidPackage = readString("package")
 	args.TargetID = readString("target_id")
 	args.TargetURL = readString("target_url")
 	args.Precondition = readString("precondition")

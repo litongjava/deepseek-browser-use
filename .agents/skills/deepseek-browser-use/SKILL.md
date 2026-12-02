@@ -1,6 +1,6 @@
 ---
 name: deepseek-browser-use
-description: 只要需要使用浏览器就使用本技能和 dsb CLI：打开或加载浏览器、浏览网页、读取页面、点击填表、截图、网页测试、CDP 桌面 WebView2 测试，以及 12306、企业微信、B 站/视频号投稿、Cloudflare、GitHub 等站点任务。复用宿主浏览器绑定；环境缺失时按参考文档自行安装配置。
+description: 只要需要使用浏览器就使用本技能和 dsb CLI：打开或加载浏览器、浏览网页、读取页面、点击填表、截图、网页测试、CDP 桌面 WebView2 / Android WebView 测试，以及 12306、企业微信、B 站/视频号投稿、Cloudflare、GitHub 等站点任务。复用宿主浏览器绑定；环境缺失时按参考文档自行安装配置。
 ---
 
 # DeepSeek Browser Use
@@ -14,6 +14,7 @@ description: 只要需要使用浏览器就使用本技能和 dsb CLI：打开�
 - 宿主已绑定浏览器任务时直接 `dsb …`，不重复传 `--id`/`--session`，不另建任务。独立终端用 `--id <数字>` 或 `DSB_TASK_ID`；`--session` 只是留档名，不建立绑定。
 - 一个浏览器任务只有一个所有者，读、写、截图都串行。交接时给出任务 ID、目标 URL、已确认的业务事实、证据路径和在途 commandId/jobId；对方明确停手后再接管。
 - 不确定方法或参数先查，不要猜：`dsb list_methods <关键词>`、`dsb run --help`、`dsb run list_methods -p details=true -p filter=<方法> --json`。
+- **连续多步优先 `dsb batch`**：2 步及以上确定性操作（导航 + 取状态、多字段填表 + 点击 + 等待 + 取状态、或多项只读查询）默认合并为一次 `dsb batch`，末尾带 `{"get_browser_state":{}}`；仅在需要看中间状态再决策，或进入提交/支付/发消息/删除等高风险动作前拆步。
 
 ## 核心循环
 
@@ -25,6 +26,9 @@ dsb run click_element_by_index -p index=12 --summary
 dsb run input_text -p index=5 -p 'text=hello' --summary
 dsb run wait_for_text -p 'text=提交成功' -p timeout=10000
 dsb js '@query.js' --select data.result --raw
+# 连续多步直接用 batch（纯数组 JSON，支持文件或标准输入 -；默认遇错即停）
+'[{"input_text":{"index":5,"text":"hello"}},{"click_element_by_index":{"index":12}},{"get_browser_state":{}}]' | dsb batch - --summary
+dsb batch steps.json --out result.json      # 长批次(>30s)加 --async --wait；独立只读可加 --keep-going
 dsb close                                   # 解除任务控制，浏览器和页面保留给用户
 ```
 
@@ -56,7 +60,7 @@ dsb close                                   # 解除任务控制，浏览器和�
 | 编辑器输入框（Ace、CodeMirror） | `keyboard_type -p selector=... -p text=...` |
 | 页面空白或报错 | `get_page_diagnostics` |
 | 命令卡住 | `dsb diagnose`，按 commandId 取消 |
-| 多步计划 | `dsb batch steps.json --async --wait --out result.json`，每步可带 `expect` |
+| 多步连续操作 | 优先 `dsb batch`（纯数组 `[{"方法":{参数}},…]`，末尾加 `{"get_browser_state":{}}`；长批次加 `--async --wait`），详参 [batch-and-js.md](references/batch-and-js.md) |
 | 页面停在 Cloudflare 验证（`BOT_CHALLENGE`） | 换任务 ID 用 `start --display :1` 开有头浏览器，请用户通过，不循环刷新 |
 | 需要登录、扫码、验证码、人工支付 | 保留有头浏览器，`request_human_input` 并在对话里告诉用户；完成后回读再继续 |
 | `BROWSER_CONFIG_CONFLICT` / `DISPLAY_UNAVAILABLE` | 什么都没启动，按回执 `hint` 处理，不要关闭别人的浏览器 |
@@ -86,7 +90,7 @@ dsb close                                   # 解除任务控制，浏览器和�
 | [browsers.md](references/browsers.md) | 浏览器引擎、profile、VNC 显示、生命周期 |
 | [protocol.md](references/protocol.md) | HTTP 请求响应、诊断字段、网络证据 |
 | [testing-evidence.md](references/testing-evidence.md) | 网页测试的断言与截图证据 |
-| [desktop-testing.md](references/desktop-testing.md) | 通过 CDP 接入 WebView2/Tauri 桌面应用 |
+| [desktop-testing.md](references/desktop-testing.md) | 通过 CDP 接入 WebView2/Tauri 桌面应用及 Android WebView |
 | [web-data.md](references/web-data.md) | 价格、数量、时间、表格等取数任务（必读） |
 | [pitfalls.md](references/pitfalls.md) | 按症状查已知坑 |
 

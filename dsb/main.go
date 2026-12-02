@@ -89,30 +89,7 @@ func dispatch(client *Client, args *Args, out *Printer) (int, error) {
 	case "report":
 		return cmdReport(client, args, out)
 	case "attach", "targets":
-		params := ObjOf("endpoint", *args.Endpoint)
-		if args.TargetID != nil {
-			params.Set("targetId", *args.TargetID)
-		}
-		if args.TargetURL != nil {
-			params.Set("url", *args.TargetURL)
-		}
-		response, err := client.Command(args.Command, params, nil, 0, args.Command)
-		if err != nil {
-			return 0, err
-		}
-		value, handled, err := prepare(response, args, out)
-		if err != nil {
-			return 0, err
-		}
-		if !handled {
-			// 默认 / --json 保持原样只印整封;--summary 走与其他命令相同的一行摘要
-			if out.Mode == "compact" {
-				out.Response(response, args.Command, false, 0, false, nil)
-			} else {
-				out.JSON(value)
-			}
-		}
-		return verdict(response), nil
+		return cmdAttachOrTargets(client, args, out)
 	case "diagnose", "cancel":
 		return cmdControl(client, args, out)
 	case "health":

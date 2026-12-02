@@ -204,6 +204,9 @@ func cmdClose(client CommandAPI, args *Args, out *Printer) (int, error) {
 		return 0, err
 	}
 	// 同 cmdStart:这里打印的是整封回执,投影出来的 value 用不上
+	if concrete, ok := client.(*Client); ok {
+		cleanupAndroidForwardForTask(concrete.TaskID)
+	}
 	_, handled, err := prepare(response, args, out)
 	if err != nil {
 		return 0, err
@@ -220,6 +223,7 @@ func cmdShutdown(client CommandAPI, args *Args, out *Printer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	cleanupAllAndroidForwards()
 	out.Response(response, "shutdown", false, 0, false, nil)
 	return verdict(response), nil
 }
