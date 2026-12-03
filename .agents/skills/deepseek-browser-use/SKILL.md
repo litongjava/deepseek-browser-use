@@ -118,4 +118,5 @@ dsb close                                   # 解除任务控制，浏览器和�
 | [wecom-mail-domain](references/cases/wecom-mail-domain.md) | 企业微信邮箱绑定自有域名 |
 | [wecom-invoice-contract](references/cases/wecom-invoice-contract.md) | 企业微信发票、合同、电子签章 |
 | [payment-onboarding](references/cases/payment-onboarding.md) | 商户申请与多层验证表单 |
+| [east-west-bank-cd-close](references/cases/east-west-bank-cd-close.md) | 华美银行到期定期存款（CD）宽限期无罚金关闭 |
 | [proxy-switchyomega-setup](references/cases/proxy-switchyomega-setup.md) | 在 Chrome 安装 ZeroOmega 代理扩展 |
