@@ -741,7 +741,11 @@ func cmdLast(client *Client, args *Args, out *Printer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	out.JSON(value)
+	if out.Mode == "json" {
+		out.JSON(value)
+	} else {
+		out.Response(&Response{Envelope: envelope}, "last", index > 0, index, args.Index != nil, value)
+	}
 	return ExitOK, nil
 }
 

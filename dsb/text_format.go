@@ -592,6 +592,11 @@ func formatFailWithHint(label string, response *Response, includeTargets bool) s
 
 // formatBatchText renders a batch/job response in concise plain text without raw JSON envelopes.
 func formatBatchText(response *Response, label string) string {
+	return formatBatchTextWithLimit(response, label, defaultTextOutputLimit, 1200)
+}
+
+// formatBatchTextWithLimit renders a batch/job response in plain text with configurable truncation limits (0 = unlimited).
+func formatBatchTextWithLimit(response *Response, label string, maxTotalChars int, maxStepChars int) string {
 	verdict := "FAIL"
 	if response.Ok() {
 		verdict = "OK"
@@ -640,18 +645,84 @@ func formatBatchText(response *Response, label string) string {
 		}
 		if pruned := pruneRedundantData(stepData, stepOK, true); pruned != nil {
 			// Show remaining non-scalar payload (e.g., execute_js result or state text) concisely
-			rendered := formatTextValue(pruned, 3, 1200)
+			rendered := formatTextValue(pruned, 3, maxStepChars)
 			if rendered != "" {
 				b.WriteString(rendered + "\n")
 			}
 		}
 	}
 	text := strings.TrimRight(b.String(), "\n")
-	runes := []rune(text)
-	if len(runes) > defaultTextOutputLimit {
-		return string(runes[:defaultTextOutputLimit]) + "\n...(truncated; use --index/--select/--out or dsb last)"
+	if maxTotalChars > 0 {
+		runes := []rune(text)
+		if len(runes) > maxTotalChars {
+			return string(runes[:maxTotalChars]) + "\n...(truncated; use --index/--select/--out or dsb last)"
+		}
 	}
 	return text
+}
+
+// formatSideOutputText renders a response or payload as untruncated plain text for --out / --grep.
+func formatSideOutputText(value Value) string {
+	obj := asObj(value)
+	if obj != nil {
+		if _, hasOK := obj.Get("ok"); hasOK {
+			resp := &Response{Envelope: value}
+			if asArray(objGet(resp.Data(), "results")) != nil ||
+				asArray(objGet(objGet(resp.Data(), "data"), "results")) != nil {
+				return formatBatchTextWithLimit(resp, "commands", 0, 0)
+			}
+			var b strings.Builder
+			verdict := "FAIL"
+			if resp.Ok() {
+				verdict = "OK"
+			}
+			head := verdict + summarize(resp.Data())
+			if !resp.Ok() && resp.Msg() != "" {
+				head += " msg=" + compactText(resp.Msg(), 400)
+			}
+			b.WriteString(head + "\n")
+			if pruned := pruneRedundantData(resp.Data(), resp.Ok(), false); pruned != nil {
+				if rendered := formatTextValue(pruned, 0, 0); rendered != "" {
+					b.WriteString(rendered + "\n")
+				}
+			}
+			return strings.TrimRight(b.String(), "\n")
+		}
+	}
+	return formatTextValue(value, 0, 0)
+}
+
+// formatReportText renders `dsb report` as concise plain text.
+func formatReportText(report Value) string {
+	var b strings.Builder
+	counts := objGet(report, "counts")
+	b.WriteString(fmt.Sprintf("report dir=%s success=%s failure=%s skipped=%s unknown=%s\n",
+		objStr(report, "recordDirectory"),
+		pyStr(objGet(counts, "success")),
+		pyStr(objGet(counts, "failure")),
+		pyStr(objGet(counts, "skipped")),
+		pyStr(objGet(counts, "unknown"))))
+	for i, step := range asArray(objGet(report, "steps")) {
+		line := fmt.Sprintf("  %d. %s %s", i+1, objStr(step, "method"), objStr(step, "status"))
+		if action := objStr(step, "actionStatus"); action != "" {
+			line += " action=" + action
+		}
+		if code := objStr(step, "errorCode"); code != "" {
+			line += " errorCode=" + code
+		}
+		if resp := objStr(step, "response"); resp != "" {
+			line += " evidence=" + resp
+		}
+		b.WriteString(line + "\n")
+		for j, child := range asArray(objGet(step, "children")) {
+			cline := fmt.Sprintf("     %d.%d %s %s", i+1, j+1, objStr(child, "method"), objStr(child, "status"))
+			if action := objStr(child, "actionStatus"); action != "" {
+				cline += " action=" + action
+			}
+			b.WriteString(cline + "\n")
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // formatHistoryText renders `dsb history` as concise plain-text lines.

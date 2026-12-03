@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -119,5 +121,80 @@ func TestTargetsFailureNoDuplicateActionStatus(t *testing.T) {
 	}
 	if !strings.Contains(out, "targets FAIL") || !strings.Contains(out, "hint: Enable WebView debugging") {
 		t.Fatalf("missing failure details: %q", out)
+	}
+}
+
+func TestOutDefaultPlainTextAndExplicitJSON(t *testing.T) {
+	batchEnv := `{"ok":false,"code":0,"msg":"step failed","data":{"succeeded":1,"failed":1,"results":[{"index":0,"command":"go_to_url","ok":true,"data":{"url":"http://127.0.0.1/test","awaited":true}},{"index":1,"command":"execute_js","ok":false,"msg":"boom","data":{"actionStatus":"unknown","evalTimeoutMs":"60000"}}]}}`
+	dir := t.TempDir()
+
+	// Default --out (even with .json extension) writes plain text without JSON braces.
+	plainPath := filepath.Join(dir, "batch-out.json")
+	code, out, _ := runWithStreams(t, batchEnv, "run", "commands", "--out", plainPath)
+	if code != ExitBusiness {
+		t.Fatalf("code=%d out=%q", code, out)
+	}
+	raw, err := os.ReadFile(plainPath)
+	if err != nil {
+		t.Fatalf("read plain out: %v", err)
+	}
+	text := string(raw)
+	if strings.Contains(text, "{") || strings.Contains(text, "evalTimeoutMs") || strings.Contains(text, "awaited") {
+		t.Fatalf("expected plain text without JSON or noisy metadata, got:\n%s", text)
+	}
+	for _, want := range []string{"commands FAIL", "[0] go_to_url OK", "[1] execute_js FAIL", "msg=boom"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+
+	// Explicit --json --out writes full JSON envelope.
+	jsonPath := filepath.Join(dir, "batch-explicit.json")
+	code, _, _ = runWithStreams(t, batchEnv, "run", "commands", "--json", "--out", jsonPath)
+	if code != ExitBusiness {
+		t.Fatalf("--json --out code=%d", code)
+	}
+	jraw, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatalf("read json out: %v", err)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(string(jraw)), "{") || !strings.Contains(string(jraw), `"evalTimeoutMs"`) {
+		t.Fatalf("expected raw JSON envelope with --json --out, got:\n%s", string(jraw))
+	}
+}
+
+func TestLastAndReportDefaultPlainText(t *testing.T) {
+	dir := t.TempDir()
+	writeTaskRecord(t, dir, "001", `{"id":1,"method":"get_title"}`, `{"ok":true,"data":{"title":"Hello","awaited":true}}`)
+
+	// dsb last without --json -> plain text
+	client := &Client{TaskID: 1, RecordDir: dir}
+	args, err := parseArgs([]string{"last"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr := &strings.Builder{}, &strings.Builder{}
+	printer := NewPrinter(args)
+	printer.Out, printer.ErrOut = stdout, stderr
+	if code, err := cmdLast(client, args, printer); err != nil || code != ExitOK {
+		t.Fatalf("cmdLast default: code=%d err=%v", code, err)
+	}
+	if strings.Contains(stdout.String(), "{") || !strings.Contains(stdout.String(), "title=Hello") {
+		t.Fatalf("expected plain text from dsb last, got: %q", stdout.String())
+	}
+
+	// dsb report without --json -> plain text
+	rArgs, err := parseArgs([]string{"report"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rOut, rErr := &strings.Builder{}, &strings.Builder{}
+	rPrinter := NewPrinter(rArgs)
+	rPrinter.Out, rPrinter.ErrOut = rOut, rErr
+	if code, err := cmdReport(client, rArgs, rPrinter); err != nil || code != ExitOK {
+		t.Fatalf("cmdReport default: code=%d err=%v", code, err)
+	}
+	if strings.Contains(rOut.String(), "{") || !strings.Contains(rOut.String(), "report dir=") || !strings.Contains(rOut.String(), "1. get_title success") {
+		t.Fatalf("expected plain text from dsb report, got: %q", rOut.String())
 	}
 }

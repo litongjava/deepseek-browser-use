@@ -28,7 +28,7 @@ dsb run wait_for_text -p 'text=提交成功' -p timeout=10000
 dsb js '@query.js' --select data.result --raw
 # 连续多步直接用 batch（纯数组 JSON，支持文件或标准输入 -；默认遇错即停）
 '[{"input_text":{"index":5,"text":"hello"}},{"click_element_by_index":{"index":12}},{"get_browser_state":{}}]' | dsb batch - --summary
-dsb batch steps.json --out result.json      # 长批次(>30s)加 --async --wait；独立只读可加 --keep-going
+dsb batch steps.json --out result.txt       # 长批次(>30s)加 --async --wait；独立只读可加 --keep-going
 dsb close                                   # 解除任务控制，浏览器和页面保留给用户
 ```
 
@@ -41,7 +41,7 @@ dsb close                                   # 解除任务控制，浏览器和�
 
 ## 输出与文件
 
-- `dsb` 默认输出简洁纯文本（已去除冗余元数据），`dsb js` 默认直接输出纯文本结果；**日常调用不要加 `--json`**（仅在需要交给 `jq`/脚本做机器解析时才加 `--json`）。仅需一行摘要时加 `--summary`；只取单个字段用 `--select data.text --raw`，多字段用可重复的 `--fields 别名=路径`。大结果 `--out result.json` 存盘后再解析，不要整页反复打印。
+- `dsb`（含 `--out`、`--grep`、`dsb last`、`dsb report`）默认全部输出简洁纯文本（已去除冗余元数据），`dsb js` 默认直接输出纯文本结果；**日常调用不要加 `--json`**（仅在需要交给 `jq`/脚本做机器解析时才显式加 `--json`）。仅需一行摘要时加 `--summary`；只取单个字段用 `--select data.text --raw`，多字段用可重复的 `--fields 别名=路径`。大结果用 `--out result.txt` 存盘后再读取，不要整页反复打印。
 - 多行 JS 和嵌套 JSON 放文件：`dsb js '@query.js'`、`--params '@params.json'`（PowerShell 必须加引号，读文件加 `-Encoding UTF8`）。
 - 退出码：0 成功、1 传输错误、2 业务失败、3 用法错误。筛选失败不等于动作没执行，用 `dsb last` 读已记录的响应，不要为了补输出重发动作。
 - 页面文本与显式截图存于服务端 `data/<id>/`；截图位置读 `data.path`。默认不截图，只有二维码、验证码、图表或视觉核对才截目标元素；取数优先 DOM/接口文本。

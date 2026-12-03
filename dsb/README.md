@@ -37,7 +37,7 @@ dsb --help
 
 ## 30 秒上手
 
-宿主已绑定浏览器任务时直接使用 `dsb …`，不重复传 `--id`/`--session`。独立 CLI 从 `DSB_TASK_ID`/`DSB_SESSION` 接收上下文；`--session` 本身仅是留档名，不自动绑定任务。CLI 默认输出简洁纯文本（已裁剪空数组、零计数、`awaited`/`evalTimeoutMs`/`environmentIdentity` 等冗余元数据，上限 4000 字符）；仅需一行摘要时用 `--summary`（启动结果仅展示基本浏览器字段，无标量摘要时的单行兜底预览限 1200 字符，错误消息限 400 字符，超出会提示截断）。需要机器可读的完整 JSON 时使用 `--json`、`--select` 或 `--out`；已执行动作通过 `last` 查记录，不重放。
+宿主已绑定浏览器任务时直接使用 `dsb …`，不重复传 `--id`/`--session`。独立 CLI 从 `DSB_TASK_ID`/`DSB_SESSION` 接收上下文；`--session` 本身仅是留档名，不自动绑定任务。CLI（含 `--out`、`--grep`、`last`、`report`）默认均输出简洁纯文本（已裁剪空数组、零计数、`awaited`/`evalTimeoutMs`/`environmentIdentity` 等冗余元数据，终端单次上限 4000 字符，`--out` 写文件不截断）；仅需一行摘要时用 `--summary`（启动结果仅展示基本浏览器字段，无标量摘要时的单行兜底预览限 1200 字符，错误消息限 400 字符，超出会提示截断）。仅在需要机器可读的完整 JSON 时使用 `--json`（或 `--select`/`--fields`）；已执行动作通过 `last` 查记录，不重放。
 
 ```bash
 dsb server start # 启动服务(连不上时会自动拉起,一般不用手敲)
@@ -271,7 +271,7 @@ logs/agent/dsb/steps.log       一行一次调用:时间 #序号 id 方法 OK/FA
 2026-09-24 11:24:03 #002 id=1001 commands FAIL 71ms count=2 succeeded=2 failed=0 expectFailed=1  | 0:get_title=ok 1:execute_js=expect-fail msg=第 1 条命令 execute_js 的断言没通过：实际值 2 不满足 equals 3
 ```
 
-编号接着上一轮往下排,不会覆盖旧记录;`dsb last` 直接重放最近一份响应。
+编号接着上一轮往下排,不会覆盖旧记录;`dsb last` 默认以纯文本重放最近一份响应（加 `--json` 输出完整 JSON）。
 
 **凭据留档脱敏**：自动 `.req.json` / `.res.json` 和 steps.log 遮蔽结构化 Cookie、password、Authorization、token、API key、secret 等值；输入命令参数和相关响应正文也会遮蔽，包括嵌套批次。该操作不修改实际请求与响应；显式 `--out` 和实时 stdout 仍保留原值。`last` 读取的是脱敏记录，不能恢复凭据。
 
@@ -280,8 +280,8 @@ logs/agent/dsb/steps.log       一行一次调用:时间 #序号 id 方法 OK/FA
 ### 回执太大:`--out` 落盘、`--grep` 只看命中行
 
 ```bash
-dsb --id 1001 run get_browser_state --out state.json   # 完整 JSON 写文件,stdout 只留一行提示
-dsb --id 1001 run get_browser_state --grep mediaCount  # 只打匹配的行,附「共 N 行,命中 M 行」
+dsb --id 1001 run get_browser_state --out state.txt           # 完整纯文本写文件,stdout 只留一行提示（加 --json 写原始 JSON）
+dsb --id 1001 run get_browser_state --grep mediaCount         # 只打匹配的行（默认匹配纯文本,加 --json 匹配 JSON）,附「共 N 行,命中 M 行」
 ```
 
 两者可同时用。它们只改**怎么打印**,不改发出去的请求,也不会多一次往返。
@@ -315,11 +315,11 @@ cd dsb && go test ./...
 
 CLI 默认请求 `responseMode:compact`。正常成功回执省略常规执行、零重试和正常截图诊断；失败、状态未知和截图降级仍保留诊断。`--diagnostics` 跳过裁剪，`--response-mode full` 请求完整响应。`--json` 只决定终端格式；`--summary` 只决定本地摘要。
 
-`--out` 保存的是当前模式下收到的 JSON，不是图片，也不会恢复被服务端省略的字段。自动留档和 `last` 同样不能恢复这些字段；不要重放写操作来补诊断，必要时使用只读 `diagnose` 查看最近命令。
+`--out` 默认保存当前模式下收到的纯文本响应（加 `--json` 保存原始 JSON），不是图片，也不会恢复被服务端省略的字段。自动留档和 `last` 同样不能恢复这些字段；不要重放写操作来补诊断，必要时使用只读 `diagnose` 查看最近命令。
 
 ```powershell
-# 复用已启动且由自己拥有的任务 ID
-dsb --id 1001 --session example run screenshot --out shot-response.json
+# 复用已启动且由自己拥有的任务 ID（需要 ConvertFrom-Json 解析时显式加 --json）
+dsb --id 1001 --session example run screenshot --json --out shot-response.json
 if ($LASTEXITCODE -ne 0) {
   throw 'Read the response and diagnostics before continuing'
 }
@@ -335,4 +335,4 @@ $result.data.path
 
 `run --precondition @environment.json` 在动作前复用 expect 断言；失败不派发动作。`--fields alias=path` 可重复，多字段缺失填 null，成功响应退出 3，业务失败保留退出 2。不能与 --select 混用。
 
-`report --record-dir DIR --out report.json --markdown report.md` 只读取已有记录生成报告；命令成功不代表业务成功。完整步骤与支持边界见 [桌面测试技能](../.agents/skills/deepseek-browser-use/references/desktop-testing.md)。
+`report --record-dir DIR --out report.txt --markdown report.md` 只读取已有记录生成报告（默认纯文本，加 `--json` 输出 JSON）；命令成功不代表业务成功。完整步骤与支持边界见 [桌面测试技能](../.agents/skills/deepseek-browser-use/references/desktop-testing.md)。

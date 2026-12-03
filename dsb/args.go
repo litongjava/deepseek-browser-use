@@ -121,9 +121,9 @@ func commonSpecs() []argSpec {
 func outputSwitches() []argSpec {
 	return []argSpec{
 		{names: []string{"--out"}, dest: "out", takesValue: true, metavar: "FILE",
-			help: "把响应 JSON 写进文件（显式导出保留原值），标准输出只留一行提示"},
+			help: "把响应写进文件（默认纯文本，--json 时写原始 JSON），标准输出只留一行提示"},
 		{names: []string{"--grep"}, dest: "grep", takesValue: true, metavar: "REGEX",
-			help: "只打印 JSON 里匹配该正则的行,并附一行「共 N 行、命中 M 行」"},
+			help: "只打印响应中匹配该正则的行（默认纯文本，--json 时匹配 JSON），并附一行「共 N 行、命中 M 行」"},
 	}
 }
 

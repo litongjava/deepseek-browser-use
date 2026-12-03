@@ -113,7 +113,11 @@ func cmdReport(client *Client, args *Args, out *Printer) (int, error) {
 		return 0, err
 	}
 	if !handled {
-		out.JSON(report)
+		if out.Mode == "json" {
+			out.JSON(report)
+		} else {
+			out.printLine(formatReportText(report))
+		}
 	}
 	return ExitOK, nil
 }
