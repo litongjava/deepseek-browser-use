@@ -20,7 +20,7 @@ endpoint 是调试地址，不是 dsb 服务端口。`targets` 每项含 `target
 URL/Tauri 标志不能证明真实后端。项目提供只读断言，核验 URL、版本、mock 状态及后端身份；缺失字段和 unknown 不能当作 real。
 
 ```powershell
-dsb run click_element_by_selector -p selector=#refresh -p mode=mouse --precondition '@environment.json' --expect '@business.json' --diagnostics --out refresh.json
+dsb run click_element_by_selector -p selector=#refresh -p mode=mouse --precondition '@environment.json' --expect '@business.json' --diagnostics --out refresh.txt
 ```
 
 `precondition` 复用 [expect 比较器](command-reliability.md)，在动作前检查；失败返回 `PRECONDITION_FAILED`、`actionExecuted:false`。每次按需传入，不是持久保证；环境仍可能在检查后变化。结果保留 `preconditionResult`、`expectResult`。表达式须只读。
@@ -32,7 +32,7 @@ dsb run click_element_by_selector -p selector=#refresh -p mode=mouse --precondit
 `mode:mouse` / `mode:native` 不自动降级为 JS。auto 可降级；读取 `requestedMode`、`actualMode`（兼容 mode）、fallbackReason 和命中信息。JS 业务成功不能报告为鼠标路径成功。未知动作先回读，不重放补证据。
 
 ```powershell
-dsb report --record-dir logs/agent/native-test --out report.json --markdown report.md
+dsb report --record-dir logs/agent/native-test --out report.txt --markdown report.md
 ```
 
 报告只读已有记录，不操作浏览器。JSON 保留响应证据、命令/动作/业务状态及成功、失败、跳过、未知计数；Markdown 是证据索引。缺响应和未知动作不补成成功；新脱敏记录保留协议状态，detailsRedacted 不再强制将命令标为未知，旧记录无法恢复的细节仍为未知；执行前被拒绝（`ok:false`、`actionStatus:not-started`）计为失败，`actionStatus:unknown` 仍计未知，每步附 `actionStatus` 和 `errorCode`。未记录用例无法推断；截图路径不证明图片存在或完整，按 [测试与证据](testing-evidence.md) 核验。版本、时间及真实/模拟身份缺失时仍是未知。

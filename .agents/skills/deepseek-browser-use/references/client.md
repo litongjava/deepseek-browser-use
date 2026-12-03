@@ -10,7 +10,7 @@
 
 宿主 session 已绑定浏览器时，直接 `dsb …`，不重复传 `--id`/`--session`。独立 Go CLI 使用 `DSB_TASK_ID` 和 `DSB_SESSION`；`--session` 单独只是留档标签，不自动映射 task ID。没有宿主绑定时才初始化独立任务上下文。
 
-`dsb` 默认输出简洁纯文本（自动裁剪空数组、零计数及 `awaited`/`evalTimeoutMs`/`environmentIdentity` 等冗余元数据，上限 4000 字符）；`dsb js` 成功时直接输出纯文本结果。仅需一行摘要时加 `--summary`：`start` 摘要仅展示浏览器基本字段，不重复 profile 路径；摘要无标量结果时的单行文本兜底最多预览 1200 字符并明确标记截断，错误消息最多预览 400 字符，结构化 result/readback 等各最多 600 字符。需要机器可读的完整 JSON 时使用 `--json`、`--select` 或 `--out`，已有响应可用 `last` 读取，不能重放操作补输出。摘要不是通用隐私过滤器，脚本需主动只返回白名单字段。
+`dsb`（含 `--out`、`--grep`、`last`、`report`）默认输出简洁纯文本（自动裁剪空数组、零计数及 `awaited`/`evalTimeoutMs`/`environmentIdentity` 等冗余元数据，终端上限 4000 字符，`--out` 写文件不截断）；`dsb js` 成功时直接输出纯文本结果。仅需一行摘要时加 `--summary`：`start` 摘要仅展示浏览器基本字段，不重复 profile 路径；摘要无标量结果时的单行文本兜底最多预览 1200 字符并明确标记截断，错误消息最多预览 400 字符，结构化 result/readback 等各最多 600 字符。仅在需要机器可读的完整 JSON 时使用 `--json`（或 `--select`/`--fields`），已有响应可用 `last` 读取，不能重放操作补输出。摘要不是通用隐私过滤器，脚本需主动只返回白名单字段。
 
 阅读页面首选 `dsb state --text-only`，只输出结构化文本，不重复列出元素清单。
 视口外内容用 `--viewport-expansion 1500`（`-1` 表示全部），跨域 frame 用 `--include-frames`。
@@ -208,22 +208,22 @@ dsb --port 10049 selftest --browser chrome
 ``state --text-only``的stdout仍是纯页面文本；截图失败/熔断、观测不完整、索引不可用的提示输出到stderr。``state --select data.text``保留同样告警且stdout仍是合法JSON。``start --select data.browser.engine``不会再混入profile说明行。
 
 ```powershell
-dsb start --browser chrome --headful --out start.json
-dsb health --out health.json
-dsb state --out state.json
+dsb start --browser chrome --headful --out start.txt
+dsb health --out health.txt
+dsb state --out state.txt
 ```
 
-``--out``保存完整响应，不受``--select``投影影响；业务失败退出码仍为2。截图降级与业务断言分开登记，详见 [testing-evidence.md](testing-evidence.md)。
+``--out``默认以不截断的纯文本保存完整响应（加 ``--json`` 保存原始 JSON），不受``--select``投影影响；业务失败退出码仍为2。截图降级与业务断言分开登记，详见 [testing-evidence.md](testing-evidence.md)。
 
 ### 默认精简响应与截图文件
 
-CLI 默认请求 `responseMode:compact`。正常成功回执省略常规执行、零重试和正常截图诊断；失败、状态未知和截图降级仍保留诊断。`--diagnostics` 跳过裁剪，`--response-mode full` 请求完整响应。`--json` 只决定终端格式；`--summary` 只决定本地摘要。
+CLI 默认请求 `responseMode:compact`。正常成功回执省略常规执行、零重试和正常截图诊断；失败、状态未知和截图降级仍保留诊断。`--diagnostics` 跳过裁剪，`--response-mode full` 请求完整响应。`--json` 决定终端与 `--out` 输出完整 JSON；`--summary` 只决定本地摘要。
 
-`--out` 保存的是当前模式下收到的 JSON，不是图片，也不会恢复被服务端省略的字段。自动留档和 `last` 同样不能恢复这些字段；不要重放写操作来补诊断，必要时使用只读 `diagnose` 查看最近命令。
+`--out` 默认保存当前模式下收到的纯文本响应（加 `--json` 保存原始 JSON），不是图片，也不会恢复被服务端省略的字段。自动留档和 `last` 同样不能恢复这些字段；不要重放写操作来补诊断，必要时使用只读 `diagnose` 查看最近命令。
 
 ```powershell
-# 复用已启动且由自己拥有的任务 ID
-dsb --id 1001 --session example run screenshot --out shot-response.json
+# 复用已启动且由自己拥有的任务 ID（需 ConvertFrom-Json 时显式加 --json）
+dsb --id 1001 --session example run screenshot --json --out shot-response.json
 if ($LASTEXITCODE -ne 0) {
   throw 'Read the response and diagnostics before continuing'
 }

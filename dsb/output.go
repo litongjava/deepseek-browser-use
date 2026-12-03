@@ -399,7 +399,12 @@ func emitSideOutput(printer *Printer, args *Args, value Value) (bool, error) {
 		return false, nil
 	}
 	projecting := printer.Select != nil || len(printer.Fields) > 0
-	text := EncodeJSON(value, encIndent2)
+	var text string
+	if args.JSON {
+		text = EncodeJSON(value, encIndent2)
+	} else {
+		text = formatSideOutputText(value)
+	}
 	if args.Out != nil {
 		if err := writeTextFile(*args.Out, text); err != nil {
 			return false, usageErrorf("写不了文件 %s:%v", *args.Out, err)
