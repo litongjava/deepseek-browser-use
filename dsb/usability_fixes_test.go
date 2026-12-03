@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 )
@@ -83,6 +84,22 @@ func TestRawPrintsSelectedTextVerbatim(t *testing.T) {
 	printer.JSON(ObjOf("data", ObjOf("result", "line one\nline two")))
 	if sink.text != "line one\nline two\n" {
 		t.Fatalf("raw output must keep real newlines: %q", sink.text)
+	}
+}
+
+func TestIsolatedDesktopWarning(t *testing.T) {
+	if msg := isolatedDesktopWarningFor(""); msg != "" {
+		t.Fatalf("empty desktop must not warn: %q", msg)
+	}
+	if msg := isolatedDesktopWarningFor("Default"); msg != "" {
+		t.Fatalf("Default desktop must not warn: %q", msg)
+	}
+	if msg := isolatedDesktopWarningFor("default"); msg != "" {
+		t.Fatalf("case-insensitive default desktop must not warn: %q", msg)
+	}
+	msg := isolatedDesktopWarningFor("exebox-ABC123")
+	if msg == "" || !strings.Contains(msg, "exebox-ABC123") || !strings.Contains(msg, "dsb server start") {
+		t.Fatalf("isolated desktop must warn with desktop name and guidance: %q", msg)
 	}
 }
 

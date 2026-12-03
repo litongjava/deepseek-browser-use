@@ -11550,6 +11550,10 @@ public class PlaywrightService {
    * <p>
    * 索引仍然来自最近一次 get_browser_state;没有快照时直接报错。
    */
+  public RespBodyVo getInteractiveMap(Long browserId) {
+    return getInteractiveMap(browserId, null);
+  }
+
   public RespBodyVo getInteractiveMap(Long browserId, String filter) {
     return withInstance(browserId, inst -> {
       if (inst.domState == null) {

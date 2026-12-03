@@ -172,6 +172,35 @@ public class DsbUsabilityFixesTest {
   }
 
   @Test
+  public void stringSerializedLongIntegerParametersAreAccepted() {
+    JSONObject args = new JSONObject();
+    args.put("index", 5);
+    args.put("snapshotVersion", "42");
+    List<String> errors = CommandSchema.validate("click_element_by_index", args, "click_element_by_index");
+    assertTrue(errors.toString(), errors.isEmpty());
+    assertEquals(42L, args.get("snapshotVersion"));
+
+    JSONObject reqArgs = new JSONObject();
+    reqArgs.put("since", "1796284520191");
+    List<String> reqErrors = CommandSchema.validate("get_requests", reqArgs, "get_requests");
+    assertTrue(reqErrors.toString(), reqErrors.isEmpty());
+    assertEquals(1796284520191L, reqArgs.get("since"));
+  }
+
+  @Test
+  public void invalidStringSnapshotVersionIsRejected() {
+    JSONObject args = new JSONObject();
+    args.put("index", 5);
+    args.put("snapshotVersion", "not-a-number");
+    assertFalse(CommandSchema.validate("click_element_by_index", args, "click_element_by_index").isEmpty());
+
+    JSONObject decimalArgs = new JSONObject();
+    decimalArgs.put("index", 5);
+    decimalArgs.put("snapshotVersion", "2.5");
+    assertFalse(CommandSchema.validate("click_element_by_index", decimalArgs, "click_element_by_index").isEmpty());
+  }
+
+  @Test
   public void refusedCommandCarriesItsCodeAndHint() {
     CommandRefusedException refused = new CommandRefusedException(ActionError.BROWSER_CONFIG_CONFLICT, "differs", "use --port");
     assertEquals(ActionError.BROWSER_CONFIG_CONFLICT, refused.code());

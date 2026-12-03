@@ -1,4 +1,4 @@
-# 坑与限制（83 条）
+# 坑与限制（85 条）
 
 > 本文是 [SKILL.md](../SKILL.md) 的分册，按需阅读。SKILL.md 开头的「症状 → 命令」表里提到的「第 N 条」就是本文的编号。
 
@@ -701,6 +701,7 @@
 82. **有窗口时点击回执 `ok` 但页面没反应**：浏览器原生弹窗（如密码泄露提醒）或窗口遮挡会吞掉 `native`/`mouse` 点击，DOM 里看不到。先 `bring_to_front`；仍无效就截整个桌面找原生弹窗，必要时临时用 `mode: "js"` 验证。
 83. **hash 路由别用 `wait_for_url` 通配符**：`*` 不跨 `/`，`**#/chat` 匹配不上 `page.html#/chat`。改用 `wait_for_function` 判断 `location.hash`。
 84. **Linux 有头 Chrome 报 `Missing X server or $DISPLAY`**：后端进程继承启动者的环境；从没有 `DISPLAY` 的终端执行 `dsb server restart` 或被普通命令自动拉起后，有头 `start` 会立即退出。确认无其他任务后用 `DISPLAY=:1 dsb server restart`（按实际显示号）重启，或明确需要时改用 `--headless`。
+85. **Windows 隔离桌面（非 `Default`）里拉起的有头浏览器用户看不到**：当智能体在沙盒/隔离桌面（如 `exebox-*`）中运行 `dsb server start` 或触发自动拉起时，后端与有头 Chrome 都会落在隔离桌面里，用户主屏幕看不到窗口，且非驻留命令退出时进程树还可能被作业对象回收。处置办法：先 `dsb server stop` 释放端口，请用户在自己的普通终端执行 `dsb server start`，智能体随后加 `--no-auto-start` 连接 `http://localhost:10049`；访问海外慢速站点（如海外银行）时，导航参数用 `timeoutMs`（不要传 `timeout`），`wait` 用 `seconds`，外层 `dsb` 同时给足 `--timeout`。
 
 ## 截图与重试补充（2026-10-05）
 

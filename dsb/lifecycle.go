@@ -143,6 +143,19 @@ func exeSuffix() string {
 	return ""
 }
 
+// isolatedDesktopWarningFor returns a warning when launching the backend from a non-Default Windows desktop,
+// where headed browser windows will not be visible on the user's interactive desktop.
+func isolatedDesktopWarningFor(desktop string) string {
+	name := strings.TrimSpace(desktop)
+	if name == "" || strings.EqualFold(name, "Default") {
+		return ""
+	}
+	return fmt.Sprintf(
+		"提示:当前进程运行在 Windows 隔离桌面(%s),拉起的后端与有头浏览器不会显示在用户主桌面(Default);"+
+			"如需用户看到或操作页面,请先在用户普通终端运行 dsb server start,再加 --no-auto-start 连接。",
+		name)
+}
+
 // startBackend 拉起后端服务;已经在跑就直接复用。
 //
 // 返回 (是否复用了已有的, 错误)。
@@ -207,6 +220,9 @@ func startBackend(repoDir string, port int, engine string, jar string, timeout f
 	}
 	arguments = append(arguments, "-jar", jarPath)
 
+	if warning := isolatedDesktopWarningFor(currentDesktopName()); warning != "" {
+		out.Warn(warning)
+	}
 	out.Line(fmt.Sprintf("启动后端:%s %s", java, strings.Join(arguments, " ")))
 	pid, err := launchDetached(java, arguments, repoDir, layout.outLog(), layout.errLog())
 	if err != nil {

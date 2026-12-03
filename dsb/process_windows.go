@@ -74,10 +74,41 @@ func processAlive(pid int) bool {
 
 var (
 	kernel32               = syscall.NewLazyDLL("kernel32.dll")
+	user32                 = syscall.NewLazyDLL("user32.dll")
 	procOpenProcess        = kernel32.NewProc("OpenProcess")
 	procGetExitCodeProcess = kernel32.NewProc("GetExitCodeProcess")
 	procCloseHandle        = kernel32.NewProc("CloseHandle")
+	procGetCurrentThreadId = kernel32.NewProc("GetCurrentThreadId")
+	procGetThreadDesktop   = user32.NewProc("GetThreadDesktop")
+	procGetUserObjectInfoW = user32.NewProc("GetUserObjectInformationW")
 )
+
+// currentDesktopName returns the Windows desktop name attached to the current thread
+// (e.g. "Default" on the interactive user desktop, or "exebox-..." inside a sandboxed desktop).
+func currentDesktopName() string {
+	const uoiName = 2
+	tid, _, _ := procGetCurrentThreadId.Call()
+	if tid == 0 {
+		return ""
+	}
+	desk, _, _ := procGetThreadDesktop.Call(tid)
+	if desk == 0 {
+		return ""
+	}
+	buf := make([]uint16, 256)
+	var needed uint32
+	ok, _, _ := procGetUserObjectInfoW.Call(
+		desk,
+		uoiName,
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)*2),
+		uintptr(unsafe.Pointer(&needed)),
+	)
+	if ok == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
+}
 
 // killProcessTree 结束整棵进程树(java 下面还挂着浏览器)。
 func killProcessTree(pid int) error {

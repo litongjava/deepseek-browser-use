@@ -16,6 +16,8 @@ import com.jfinal.kit.Kv;
 public final class CommandSchema {
   private static final Map<String, String> DEFINITIONS = new LinkedHashMap<>();
   private static final String COMMON = "commandTimeoutMs:integer sensitive:boolean expect:object precondition:object readback:string snapshotVersion:integer retryOnSpurious:boolean async:boolean";
+  private static final Set<String> LONG_INTEGER_KEYS = Set.of(
+      "since", "expiresAt", "snapshotVersion", "commandTimeoutMs", "maxDurationMs");
 
   static void register(String method, String parameters) {
     DEFINITIONS.put(method, parameters);
@@ -132,9 +134,26 @@ public final class CommandSchema {
         case "object" -> value instanceof JSONObject;
         case "array" -> value instanceof JSONArray;
         case "number" -> value instanceof Number n && Double.isFinite(n.doubleValue());
-        case "integer" -> value instanceof Number n && Double.isFinite(n.doubleValue())
-            && n.doubleValue() == Math.rint(n.doubleValue()) && Math.abs(n.doubleValue()) <= (Set.of("since", "expiresAt", "snapshotVersion", "commandTimeoutMs", "maxDurationMs").contains(key)
-                ? Long.MAX_VALUE : Integer.MAX_VALUE);
+        case "integer" -> {
+          boolean isLongKey = LONG_INTEGER_KEYS.contains(key);
+          // Server responses serialize 64-bit longs (such as snapshotVersion, since, expiresAt) as JSON strings.
+          // Accept base-10 integer strings for those keys so callers can echo values back without type friction.
+          if (isLongKey && value instanceof String text) {
+            String trimmed = text.trim();
+            if (!trimmed.isEmpty()) {
+              try {
+                args.put(key, Long.parseLong(trimmed));
+                yield true;
+              } catch (NumberFormatException ignored) {
+                yield false;
+              }
+            }
+            yield false;
+          }
+          yield value instanceof Number n && Double.isFinite(n.doubleValue())
+              && n.doubleValue() == Math.rint(n.doubleValue())
+              && Math.abs(n.doubleValue()) <= (isLongKey ? Long.MAX_VALUE : Integer.MAX_VALUE);
+        }
         default -> false;
       };
       if (!valid || (parts[1].endsWith("!") && value instanceof String text && text.isEmpty())) {

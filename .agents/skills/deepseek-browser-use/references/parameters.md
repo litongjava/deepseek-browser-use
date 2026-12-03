@@ -109,7 +109,7 @@
 | `set_dialog_behavior` | dismiss:boolean |  | {} |
 | `get_modals` |  |  | {} |
 | `close_modal` | which:string title:string button:string |  | {} |
-| `get_console_logs` | level:string limit:integer |  | {} |
+| `get_console_logs` | level:string limit:integer tab:string |  | {} |
 | `get_page_diagnostics` | limit:integer |  | {} |
 | `clear_console_logs` |  |  | {} |
 | `route` | urlPattern:string! action:string body:string status:integer contentType:string |  | {} |
@@ -119,7 +119,7 @@
 | `get_response_body` | filter:string index:integer maxChars:integer requestId:string |  | {} |
 | `get_page_snapshot` | includeConsole:boolean includeRequests:boolean requestFilter:string |  | {} |
 | `diff_dom_text` | highlight:boolean viewportExpansion:integer |  | {} |
-| `get_interactive_map` |  |  | {} |
+| `get_interactive_map` | filter:string |  | {} |
 | `get_form_state` | selector:string includeHidden:boolean max:integer |  | {} |
 | `extract_structured_data` | query:string extractLinks:boolean |  | {} |
 | `extract_markdown` | selector:string frame:string includeLinks:boolean maxChars:integer nth:integer |  | {} |

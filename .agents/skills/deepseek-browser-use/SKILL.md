@@ -63,6 +63,7 @@ dsb close                                   # 解除任务控制，浏览器和�
 | 多步连续操作 | 优先 `dsb batch`（纯数组 `[{"方法":{参数}},…]`，末尾加 `{"get_browser_state":{}}`；长批次加 `--async --wait`），详参 [batch-and-js.md](references/batch-and-js.md) |
 | 页面停在 Cloudflare 验证（`BOT_CHALLENGE`） | 换任务 ID 用 `start --display :1` 开有头浏览器，请用户通过，不循环刷新 |
 | 需要登录、扫码、验证码、人工支付 | 保留有头浏览器，`request_human_input` 并在对话里告诉用户；完成后回读再继续 |
+| 有头模式用户看不到浏览器窗口（Windows 隔离桌面） | 先停掉隔离桌面里的 `dsb server stop`，请用户在普通终端执行 `dsb server start`，再用 `--no-auto-start` 连接 |
 | `BROWSER_CONFIG_CONFLICT` / `DISPLAY_UNAVAILABLE` | 什么都没启动，按回执 `hint` 处理，不要关闭别人的浏览器 |
 
 ## 收尾

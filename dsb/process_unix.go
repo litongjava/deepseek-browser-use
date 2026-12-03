@@ -77,3 +77,8 @@ func killProcessTree(pid int) error {
 func errorsIsNoSuchProcess(err error) bool {
 	return err == syscall.ESRCH
 }
+
+// currentDesktopName is Windows-only; non-Windows platforms return an empty string.
+func currentDesktopName() string {
+	return ""
+}
