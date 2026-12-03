@@ -96,8 +96,9 @@ dsb --use lab health
 
 ```bash
 node scripts/sync-skills.mjs --all --dry-run   # 预览
-node scripts/sync-skills.mjs deepseek-code claude  # 安装到指定宿主：dsh / deepseek-code / claude / codex
+node scripts/sync-skills.mjs deepseek-code claude  # 安装到指定宿主：dsh / deepseek-code / claude / codex / antigravity / opencode
+node scripts/sync-skills.mjs antigravity opencode --link  # 目录链接安装（Windows 用 junction）
 node scripts/sync-skills.mjs --status          # 检查是否与仓库一致
 ```
 
-Claude Code 中调用名为 `dsb-skills:deepseek-browser-use`。
+Claude Code 中调用名为 `dsb-skills:deepseek-browser-use`。Antigravity 读 `~/.gemini/config/skills`，OpenCode 读 `~/.config/opencode/skills`；`--link` 只适用于原样复制的前端（dsh、deepseek-code、antigravity、opencode）。

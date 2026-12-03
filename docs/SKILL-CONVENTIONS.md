@@ -29,7 +29,7 @@ DSH 按 `<项目根>/.dsh/skills` → `<项目根>/.agents/skills` → `customSk
 
 ### 安装与同步
 
-`node scripts/sync-skills.mjs` 按宿主改写 frontmatter 后安装：`dsh`（`~/.dsh/skills`）、`deepseek-code`（`~/.deepseek-code/skills`）、`claude`（`~/.claude/skills/dsb-skills`，调用名 `dsb-skills:deepseek-browser-use`）、`codex`（`~/.codex/skills`）。插件清单位于 `.agents/.claude-plugin/plugin.json`。
+`node scripts/sync-skills.mjs` 按宿主改写 frontmatter 后安装：`dsh`（`~/.dsh/skills`）、`deepseek-code`（`~/.deepseek-code/skills`）、`claude`（`~/.claude/skills/dsb-skills`，调用名 `dsb-skills:deepseek-browser-use`）、`codex`（`~/.codex/skills`）、`antigravity`（`~/.gemini/config/skills`）、`opencode`（`~/.config/opencode/skills`）。插件清单位于 `.agents/.claude-plugin/plugin.json`。`dsh`、`deepseek-code`、`antigravity`、`opencode` 可加 `--link` 用目录链接安装：Windows 用 junction（不需要管理员权限），仓库改动即时生效。
 
 - 同步前先读源与已安装文件并检查差异，保留双方已有改动；不要用 `--force` 覆盖非本脚本安装的同名技能。
 - 清单记录的技能在仓库删除后，同步时移到目标旁的 `skill-backups/`，不会和新技能重复加载。

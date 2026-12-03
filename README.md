@@ -94,20 +94,23 @@ java -jar deepseek-browser-use-1.0.0-windows-x64.jar
 
 ### Skill + CLI
 
-适用于 DSH、DeepSeek Code、Claude Code、Codex 等能执行命令行的智能体。仓库只提供一个技能 [`deepseek-browser-use`](.agents/skills/deepseek-browser-use/SKILL.md)：入口只保留 dsb 操作规则，环境配置、命令参考和站点案例放在 `references/` 中由模型按需读取；环境缺失时模型可按 [环境配置](.agents/skills/deepseek-browser-use/references/setup.md) 自行安装。使用同步脚本安装到对应工具：
+适用于 DSH、DeepSeek Code、Claude Code、Codex、Google Antigravity、OpenCode 等能执行命令行的智能体。仓库只提供一个技能 [`deepseek-browser-use`](.agents/skills/deepseek-browser-use/SKILL.md)：入口只保留 dsb 操作规则，环境配置、命令参考和站点案例放在 `references/` 中由模型按需读取；环境缺失时模型可按 [环境配置](.agents/skills/deepseek-browser-use/references/setup.md) 自行安装。使用同步脚本安装到对应工具：
 
 ```bash
 # 预览安装内容
 node scripts/sync-skills.mjs --all --dry-run
 
 # 选择需要的工具，也可只写其中一个
-node scripts/sync-skills.mjs dsh deepseek-code claude codex
+node scripts/sync-skills.mjs dsh deepseek-code claude codex antigravity opencode
+
+# 目录链接安装（Windows 用 junction，改仓库即时生效）
+node scripts/sync-skills.mjs antigravity opencode --link
 
 # 检查安装状态
 node scripts/sync-skills.mjs --status
 ```
 
-DSH、DeepSeek Code（`~/.deepseek-code/skills`）与 Codex 保留技能原名；Claude Code 使用 `dsb-skills` 插件命名空间，例如 `/dsb-skills:deepseek-browser-use`。同步时遇到未受脚本管理的同名技能，应先检查差异。
+DSH、DeepSeek Code（`~/.deepseek-code/skills`）、Codex（`~/.codex/skills`）、Google Antigravity（`~/.gemini/config/skills`）与 OpenCode（`~/.config/opencode/skills`）保留技能原名；Claude Code 使用 `dsb-skills` 插件命名空间，例如 `/dsb-skills:deepseek-browser-use`。同步时遇到未受脚本管理的同名技能，应先检查差异。
 
 可直接使用以下提示词：
 

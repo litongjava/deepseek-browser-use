@@ -12,14 +12,20 @@
  *                                description 不能含尖括号、不能超过 1024 字符。
  *                                所以 whenToUse 会被并进 description（不留丢路由信息），
  *                                尖括号换成全角、超长截断。
+ *   antigravity → ~/.gemini/config/skills/  只要求 name/description，原样复制
+ *   opencode → ~/.config/opencode/skills/   只要求 name/description，原样复制
+ *
+ * dsh、deepseek-code、antigravity、opencode 支持 --link：不复制文件，直接把技能目录
+ * 链接到仓库源目录（Windows 用 junction，不需要管理员权限）。改仓库即时生效。
  *
  * 用法：
  *   node scripts/sync-skills.mjs                    交互式选择目标
  *   node scripts/sync-skills.mjs --all              装到全部工具
- *   node scripts/sync-skills.mjs dsh deepseek-code claude codex   装到指定工具
+ *   node scripts/sync-skills.mjs dsh deepseek-code claude codex antigravity opencode   装到指定工具
  *   node scripts/sync-skills.mjs --all --dry-run    只看会写什么，不动文件
  *   node scripts/sync-skills.mjs --status           看各目标与仓库是否已经一致
  *   node scripts/sync-skills.mjs --all --force      覆盖目标里非本脚本安装的同名技能
+ *   node scripts/sync-skills.mjs antigravity opencode --link   用目录链接安装
  *
  * 每个目标根目录下有一份 .sync-skills.json 清单，记着哪些技能是本脚本装的；
  * 清单里有、仓库已删除的技能在同步时移到目标旁的 skill-backups/ 目录。
@@ -65,12 +71,14 @@ const TARGETS = {
     dir: path.join(HOME, '.dsh', 'skills'),
     // DSH 读驼峰键；源文件本来就是驼峰，原样复制。
     rewrite: (text) => ({ text, notes: [] }),
+    linkable: true,
   },
   'deepseek-code': {
     label: 'DeepSeek Code',
     dir: path.join(HOME, '.deepseek-code', 'skills'),
     // DeepSeek Code 读 name/description/whenToUse，原样复制。
     rewrite: (text) => ({ text, notes: [] }),
+    linkable: true,
   },
   claude: {
     label: 'Claude Code (dsb-skills plugin)',
@@ -121,17 +129,32 @@ const TARGETS = {
       return { text: `---\n${fm}\n---\n${parts.body}`, notes };
     },
   },
+  antigravity: {
+    label: 'Google Antigravity',
+    dir: path.join(HOME, '.gemini', 'config', 'skills'),
+    // Antigravity 只要求 name/description，源文件格式相同。
+    rewrite: (text) => ({ text, notes: [] }),
+    linkable: true,
+  },
+  opencode: {
+    label: 'OpenCode',
+    dir: path.join(HOME, '.config', 'opencode', 'skills'),
+    // OpenCode 只要求 name/description，源文件格式相同。
+    rewrite: (text) => ({ text, notes: [] }),
+    linkable: true,
+  },
 };
 
 const MANIFEST_NAME = '.sync-skills.json';
 
 function parseArgs(argv) {
-  const opts = { tools: [], all: false, dryRun: false, force: false, status: false, verbose: false };
+  const opts = { tools: [], all: false, dryRun: false, force: false, status: false, verbose: false, link: false };
   for (const a of argv) {
     if (a === '--all') opts.all = true;
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--force') opts.force = true;
     else if (a === '--status') opts.status = true;
+    else if (a === '--link') opts.link = true;
     else if (a === '-v' || a === '--verbose') opts.verbose = true;
     else if (a === '-h' || a === '--help') opts.help = true;
     else if (TARGETS[a]) opts.tools.push(a);
@@ -146,10 +169,12 @@ function usage() {
 用法：
   node scripts/sync-skills.mjs                   交互式选择目标
   node scripts/sync-skills.mjs --all             装到全部工具
-  node scripts/sync-skills.mjs dsh deepseek-code claude codex  装到指定工具
+  node scripts/sync-skills.mjs dsh deepseek-code claude codex antigravity opencode  装到指定工具
   node scripts/sync-skills.mjs --all --dry-run   预览，不改动文件
   node scripts/sync-skills.mjs --status          只看各目标是否已与仓库一致
   node scripts/sync-skills.mjs --all --force     覆盖非本脚本安装的同名技能
+  node scripts/sync-skills.mjs antigravity opencode --link
+                                                 目录链接安装（Windows 用 junction）
 
 Claude 使用 dsb-skills:<name>，旧技能备份到 ~/.claude/skill-backups/，不会覆盖未受管理的旧技能。
 可用的目标：${Object.keys(TARGETS).join(', ')}`);
@@ -183,21 +208,56 @@ function relativeFiles(root) {
 
 function readManifest(target) {
   const f = path.join(target.dir, MANIFEST_NAME);
-  if (!fs.existsSync(f)) return { skillNames: [] };
+  if (!fs.existsSync(f)) return { skillNames: [], links: [] };
   try {
     const parsed = JSON.parse(fs.readFileSync(f, 'utf8'));
-    return { skillNames: Array.isArray(parsed.skillNames) ? parsed.skillNames : [] };
+    return {
+      skillNames: Array.isArray(parsed.skillNames) ? parsed.skillNames : [],
+      links: Array.isArray(parsed.links) ? parsed.links : [],
+    };
   } catch {
-    return { skillNames: [] };
+    return { skillNames: [], links: [] };
   }
 }
 
-function writeManifest(target, names) {
+function writeManifest(target, names, links = []) {
   fs.mkdirSync(target.dir, { recursive: true });
   fs.writeFileSync(
     path.join(target.dir, MANIFEST_NAME),
-    JSON.stringify({ skillNames: [...names].sort() }, null, 2) + '\n',
+    JSON.stringify({ skillNames: [...names].sort(), links: [...links].sort() }, null, 2) + '\n',
   );
+}
+
+/** 路径本身存在（包括悬空链接）。 */
+function pathExists(p) {
+  try { fs.lstatSync(p); return true; } catch { return false; }
+}
+
+/** dest 是否是指向 source 的目录链接（Windows junction 也算）。 */
+function isLinkTo(dest, source) {
+  try {
+    if (!fs.lstatSync(dest).isSymbolicLink()) return false;
+    const a = fs.realpathSync.native(dest);
+    const b = fs.realpathSync.native(source);
+    return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  } catch {
+    return false;
+  }
+}
+
+/** Windows 用 junction：创建不需要管理员权限，普通目录 API 会直接跟随。 */
+function createDirLink(source, dest) {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.symlinkSync(source, dest, process.platform === 'win32' ? 'junction' : 'dir');
+}
+
+/** 把目标里已有的同名条目挪到目标旁的 skill-backups/，返回备份路径。 */
+function backupEntry(target, name, reason) {
+  const root = path.join(path.dirname(target.dir), 'skill-backups', `${reason}-${Date.now()}`);
+  const saved = path.join(root, name);
+  fs.mkdirSync(root, { recursive: true });
+  fs.renameSync(path.join(target.dir, name), saved);
+  return saved;
 }
 
 /** 这份技能写进目标时应该是什么内容（已按目标规则改写）。 */
@@ -238,6 +298,21 @@ function applySkill(skill, target, owned, { dryRun }) {
       fs.writeFileSync(dst, data);
     }
     wrote++;
+  }
+  // 仓库里已删除的文件不能留在安装目录里，否则 --status 永远显示差异。
+  const expected = new Set(files.map(({ rel }) => rel));
+  const extra = relativeFiles(destDir).filter((rel) => !expected.has(rel));
+  if (extra.length && !dryRun) {
+    const backup = path.join(path.dirname(target.dir), 'skill-backups', `sync-skills-removed-files-${Date.now()}`);
+    for (const rel of extra) {
+      const dst = path.join(destDir, rel);
+      const saved = path.join(backup, skill.name, rel);
+      fs.mkdirSync(path.dirname(saved), { recursive: true });
+      fs.renameSync(dst, saved);
+      wrote++;
+    }
+  } else {
+    wrote += extra.length;
   }
   owned.add(skill.name);
   return wrote;
@@ -320,15 +395,22 @@ function reportStatus(skills, targetKeys) {
       if (!plan.same) anyDrift = true;
       continue;
     }
-    const owned = new Set(readManifest(target).skillNames);
+    const manifest = readManifest(target);
+    const owned = new Set(manifest.skillNames);
     console.log(`\n=== ${key} → ${target.dir} ===`);
     if (!fs.existsSync(target.dir)) { console.log('  目录不存在（还没装过）'); anyDrift = true; continue; }
     const tally = { same: 0, drift: 0, new: 0, foreign: 0 };
     for (const skill of skills) {
-      const exists = fs.existsSync(path.join(target.dir, skill.name));
+      const exists = pathExists(path.join(target.dir, skill.name));
       if (exists && !owned.has(skill.name)) {
         tally.foreign++;
         console.log(`  非本脚本 ${skill.name}（跳过，除非 --force）`);
+        continue;
+      }
+      if (isLinkTo(path.join(target.dir, skill.name), skill.dir)) {
+        tally.same++;
+        console.log(`  一致   ${skill.name}（目录链接）`);
+        if (!manifest.links.includes(skill.name)) { anyDrift = true; console.log(`         链接未记入清单，跑一次同步补上`); }
         continue;
       }
       const r = inspectSkill(skill, target);
@@ -356,7 +438,7 @@ async function main() {
   if (opts.status && !picked.length) picked = Object.keys(TARGETS);
   if (!picked.length) {
     if (!process.stdin.isTTY) {
-      console.log('非交互环境，默认全部目标；要指定目标请传 dsh / claude / codex。\n');
+      console.log(`非交互环境，默认全部目标；要指定目标请传 ${Object.keys(TARGETS).join(' / ')}。\n`);
       picked = Object.keys(TARGETS);
     } else {
       picked = await chooseTargets();
@@ -382,46 +464,89 @@ async function main() {
       }
       continue;
     }
-    const owned = new Set(readManifest(target).skillNames);
+    const manifest = readManifest(target);
+    const owned = new Set(manifest.skillNames);
+    const links = new Set(manifest.links.filter((n) => owned.has(n)));
     const tally = { new: 0, update: 0, same: 0, foreign: 0 };
+    const useLink = opts.link && target.linkable;
+    if (opts.link && !target.linkable) {
+      console.log('  提示：--link 只适用于原样复制的目标，这里按复制处理');
+    }
 
     for (const skill of skills) {
-      const exists = fs.existsSync(path.join(target.dir, skill.name));
+      const destDir = path.join(target.dir, skill.name);
+      let exists = pathExists(destDir);
       if (exists && !owned.has(skill.name) && !opts.force) {
         console.log(`  跳过   ${skill.name}  （目标已存在且不是本脚本安装的，加 --force 覆盖）`);
         tally.foreign++;
         continue;
       }
+
+      // 已经指向技能源的链接：仓库改动即时生效，不再复制文件。
+      if (isLinkTo(destDir, skill.dir)) {
+        owned.add(skill.name);
+        links.add(skill.name);
+        console.log(`  一致   ${skill.name}（目录链接）`);
+        tally.same++;
+        continue;
+      }
+
+      // 同名位置是链接但指向别处：先备份链接，避免写穿到别人的目录。
+      if (exists && fs.lstatSync(destDir).isSymbolicLink()) {
+        if (!opts.dryRun) {
+          const saved = backupEntry(target, skill.name, 'sync-skills-replaced');
+          console.log(`  更新   ${skill.name}  （原有链接备份到 ${saved}）`);
+        }
+        exists = false;
+      }
+
+      if (useLink) {
+        if (opts.dryRun) {
+          console.log(`  ${exists ? '将改为链接' : '将新增'} ${skill.name}（目录链接）`);
+        } else {
+          if (exists) {
+            const saved = backupEntry(target, skill.name, 'sync-skills-replaced');
+            console.log(`  更新   ${skill.name}  （原目录备份到 ${saved}）`);
+          } else {
+            console.log(`  新增   ${skill.name}  （目录链接）`);
+          }
+          createDirLink(skill.dir, destDir);
+        }
+        owned.add(skill.name);
+        links.add(skill.name);
+        tally[exists ? 'update' : 'new']++;
+        continue;
+      }
+
       const { status, changed, total, notes } = inspectSkill(skill, target);
       const noteText = notes.length ? `  [${notes.join('；')}]` : '';
       if (status === 'same') {
         owned.add(skill.name);
+        links.delete(skill.name);
         console.log(`  一致   ${skill.name}`);
         if (opts.verbose) console.log(`         ${noteText || '（无需改写）'}`);
         tally.same++;
         continue;
       }
       applySkill(skill, target, owned, opts);
+      links.delete(skill.name);
       if (!exists) { console.log(`  新增   ${skill.name}  (${total} 个文件)${noteText}`); tally.new++; }
       else { console.log(`  更新   ${skill.name}  (${changed}/${total} 个文件有差异)`); tally.update++; }
       if (opts.verbose && noteText) console.log(`         ${noteText}`);
     }
 
     for (const name of [...owned].filter((n) => !skills.some((s) => s.name === n))) {
-      const stale = path.join(target.dir, name);
-      if (fs.existsSync(stale)) {
-        const backup = path.join(path.dirname(target.dir), 'skill-backups', `sync-skills-removed-${Date.now()}`, name);
-        if (!opts.dryRun) {
-          fs.mkdirSync(path.dirname(backup), { recursive: true });
-          fs.renameSync(stale, backup);
-        }
+      if (pathExists(path.join(target.dir, name))) {
+        let backup = '';
+        if (!opts.dryRun) backup = backupEntry(target, name, 'sync-skills-removed');
         console.log(`  ${opts.dryRun ? '将移除' : '已移除'} ${name}（仓库已删除${opts.dryRun ? '' : `，备份到 ${backup}`}）`);
       }
       owned.delete(name);
+      links.delete(name);
     }
 
     if (!opts.dryRun) {
-      writeManifest(target, owned);
+      writeManifest(target, owned, [...links].filter((n) => owned.has(n)));
       const done = skills.map((s) => s.name).filter((n) => owned.has(n));
       allProblems.push(...verify(target, done).map((p) => `${key}: ${p}`));
     }
