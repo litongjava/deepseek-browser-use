@@ -8,7 +8,7 @@
 
 1. 告诉用户当前停在哪个网站、遇到了什么问题、需要完成哪一步。例如：“当前停在登录页，需要你在浏览器中完成登录和滑块验证。完成后请告诉我，我会继续查询。”
 2. 服务运行在没有显示器的机器上时，用新任务 ID 显示到 VNC（`dsb --id <新ID> start --display :1`）；已有无头浏览器时，服务会在同一端口另起一个显示在 `:1` 上的 Chrome。敏感账号用独立端口加 `--ephemeral`（`dsb --port 10050 start --display :1 --ephemeral`）。优先让用户直接操作有头浏览器（`headless=false`），用 `bring_to_front` 或 `request_human_input` 将当前页签带到最前。**Windows 沙盒/隔离桌面提醒**：若智能体运行在非 `Default` 的隔离桌面（如 `exebox-*`），由智能体自动拉起的后端与有头 Chrome 不会出现在用户主屏幕上；此时先 `dsb server stop` 释放端口，请用户在自己的普通终端运行 `dsb server start`，再用 `dsb --no-auto-start` 连接该后端。保留当前任务 ID、页面和浏览器，不要在等待期间刷新、关闭或继续点击验证控件。无头实例无法直接显示时，先说明需要切换到有头模式，保存当前 URL，再按同一 ID 先 `close` 后 `start`（`headless=false`）并重新打开页面；重启可能丢失未提交的表单和当前验证进度。
-3. 调用 `request_human_input` 记录人工请求，并通过宿主工具的提问能力或对话消息明确通知用户；不能假定接口返回成功就代表用户已收到通知。登录、滑块或点击验证优先由用户在浏览器内完成，不要求用户在对话中提供密码。
+3. **必须通过宿主智能体自身的提问工具（如 `AskUserQuestion`）或对话消息明确通知用户并等待回复**——`dsb` 的 `request_human_input` 只是浏览器侧辅助（将页面带到最前、可选截验证码，并在页面右下角弹出可折叠的 Shadow DOM 提示/输入框，用户提交后通过 Playwright binding 直接回传到 `get_human_input`），**绝不能替代宿主与用户对话**。登录、滑块或点击验证优先由用户在浏览器内完成，不要求用户在对话中提供密码。
 4. 等待用户答复或观察到明确的完成状态。等待期间暂停依赖登录或验证的后续操作，不反复提交、不猜答案；请求超时只表示尚未收到答复，不代表验证已通过。
 5. 用户处理后重新调用 `get_browser_state`，确认已登录或验证已通过，并取得新的元素索引，再继续原任务。若仍受阻，说明当前状态并继续请求协助。
 
@@ -16,8 +16,8 @@
 
 | 步骤 | 调用 | 做什么 |
 | --- | --- | --- |
-| 1 | `request_human_input`，`prompt=请输入图片验证码`，`index=7`，`timeoutSeconds=300` | 建一个待办；`index`/`selector` 指向验证码图时把图截下来，回 `data.imagePath`、`data.imageUrl` 两份（**默认不回 `data.imageBase64`**，要内联才传 `inline: true`），同时把页签带到窗口最前 |
-| 2 | 人看图 → 把答案回填 | 通过 `submit_human_input`（`requestId` + `answer`）提交；**或者**直接在有头浏览器里自己把这一步操作完 |
+| 1 | `request_human_input`，`prompt=请输入图片验证码`，`index=7`，`timeoutSeconds=300` | 建一个待办，把页签带到最前，并**在当前页面弹出可折叠的提示与输入框浮层**（同时返回 `nextStep` 提醒使用宿主提问工具通知用户）；`index`/`selector` 指向验证码图时把图截下来，回 `data.imagePath`、`data.imageUrl`（**默认不回 `data.imageBase64`**，要内联才传 `inline: true`） |
+| 2 | 人看图/操作 → 把答案回填 | 用户可直接在**页面浮层里输入并点「提交」**（或点「我已在页面完成」），浮层通过绑定自动回填给后端；也可以通过 `submit_human_input` 回填，或在对话中答复宿主 |
 | 3 | `get_human_input`，`requestId=hr-1-xxx`，`timeoutSeconds=60` | 取答复。`data.status` 为 `pending` / `partial` / `answered` / `expired` |
 
 ## 「请人去页面上做一件事」与「向用户要一个值」是两件事

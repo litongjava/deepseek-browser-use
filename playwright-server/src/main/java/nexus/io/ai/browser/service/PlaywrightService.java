@@ -12004,6 +12004,11 @@ public class PlaywrightService {
           }
         }
       }
+      boolean overlayShown = HumanInputOverlay.show(inst, requestId, prompt, deadline, stepList(request));
+      data.set("overlayShown", overlayShown);
+      data.set("nextStep", overlayShown
+          ? "已在页面弹出提示与输入框。请立即使用你自己的用户提问工具（如 AskUserQuestion）或在对话中通知用户并等待回复，不要只调 request_human_input 后空等；用户可在页面浮层提交（通过 get_human_input 读取）或在对话中直接回复。"
+          : "请立即使用你自己的用户提问工具（如 AskUserQuestion）或在对话中通知用户并等待回复，不要只调 request_human_input 后空等。");
       return RespBodyVo.ok(data);
     });
   }
@@ -12167,6 +12172,7 @@ public class PlaywrightService {
         }
         if (allDone) {
           request.set("status", "answered").set("answeredAt", now);
+          HumanInputOverlay.dismiss(inst.page, requestId);
         }
         Kv data = Kv.by("requestId", requestId)
             .set("status", allDone ? "answered" : "partial").set("steps", steps);
@@ -12180,6 +12186,7 @@ public class PlaywrightService {
         return RespBodyVo.fail("submit_human_input 需要 answer(或用 stepId / answers 逐条回填)");
       }
       request.set("answer", answer).set("status", "answered").set("answeredAt", now);
+      HumanInputOverlay.dismiss(inst.page, requestId);
       return RespBodyVo.ok(Kv.by("requestId", requestId).set("status", "answered").set("answer", answer));
     });
   }
@@ -12224,7 +12231,16 @@ public class PlaywrightService {
       long deadline = timeoutSeconds == null || timeoutSeconds <= 0 ? 0
           : System.currentTimeMillis() + timeoutSeconds * 1_000L;
       while ("pending".equals(humanStatus(request)) && System.currentTimeMillis() < deadline) {
-        sleepQuietly(500);
+        // Pump Playwright's event loop so page-overlay exposeBinding callbacks fire immediately.
+        if (inst.page != null && !inst.page.isClosed()) {
+          try {
+            inst.page.waitForTimeout(250);
+          } catch (RuntimeException ignored) {
+            sleepQuietly(250);
+          }
+        } else {
+          sleepQuietly(250);
+        }
       }
       String status = humanStatus(request);
       Kv data = Kv.by("requestId", requestId).set("status", status).set("answer", request.get("answer"))
