@@ -5,8 +5,8 @@
 ## 连接与生命周期
 
 ```powershell
-dsb targets --endpoint http://127.0.0.1:9222 --json
-dsb attach --endpoint http://127.0.0.1:9222 --url http://tauri.localhost/ --json
+dsb targets --endpoint http://127.0.0.1:9222
+dsb attach --endpoint http://127.0.0.1:9222 --url http://tauri.localhost/
 dsb state --text-only
 dsb close
 ```

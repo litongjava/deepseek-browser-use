@@ -13,7 +13,7 @@ description: 只要需要使用浏览器就使用本技能和 dsb CLI：打开�
 - `dsb` 不存在或 `dsb health` 失败：读 [环境配置](references/setup.md) 自行安装、构建并启动后端。
 - 宿主已绑定浏览器任务时直接 `dsb …`，不重复传 `--id`/`--session`，不另建任务。独立终端用 `--id <数字>` 或 `DSB_TASK_ID`；`--session` 只是留档名，不建立绑定。
 - 一个浏览器任务只有一个所有者，读、写、截图都串行。交接时给出任务 ID、目标 URL、已确认的业务事实、证据路径和在途 commandId/jobId；对方明确停手后再接管。
-- 不确定方法或参数先查，不要猜：`dsb list_methods <关键词>`、`dsb run --help`、`dsb run list_methods -p details=true -p filter=<方法> --json`。
+- 不确定方法或参数先查，不要猜：`dsb list_methods <关键词>`、`dsb run --help`、`dsb run list_methods -p details=true -p filter=<方法>`。
 - **连续多步优先 `dsb batch`**：2 步及以上确定性操作（导航 + 取状态、多字段填表 + 点击 + 等待 + 取状态、或多项只读查询）默认合并为一次 `dsb batch`，末尾带 `{"get_browser_state":{}}`；仅在需要看中间状态再决策，或进入提交/支付/发消息/删除等高风险动作前拆步。
 
 ## 核心循环
@@ -41,7 +41,7 @@ dsb close                                   # 解除任务控制，浏览器和�
 
 ## 输出与文件
 
-- `dsb` 默认输出简洁纯文本（已去除冗余元数据），`dsb js` 默认直接输出纯文本结果；仅需一行摘要时加 `--summary`，需要机器可读完整 JSON 时加 `--json`。只取单个字段用 `--select data.text --raw`，多字段用可重复的 `--fields 别名=路径`。大结果 `--out result.json` 存盘后再解析，不要整页反复打印。
+- `dsb` 默认输出简洁纯文本（已去除冗余元数据），`dsb js` 默认直接输出纯文本结果；**日常调用不要加 `--json`**（仅在需要交给 `jq`/脚本做机器解析时才加 `--json`）。仅需一行摘要时加 `--summary`；只取单个字段用 `--select data.text --raw`，多字段用可重复的 `--fields 别名=路径`。大结果 `--out result.json` 存盘后再解析，不要整页反复打印。
 - 多行 JS 和嵌套 JSON 放文件：`dsb js '@query.js'`、`--params '@params.json'`（PowerShell 必须加引号，读文件加 `-Encoding UTF8`）。
 - 退出码：0 成功、1 传输错误、2 业务失败、3 用法错误。筛选失败不等于动作没执行，用 `dsb last` 读已记录的响应，不要为了补输出重发动作。
 - 页面文本与显式截图存于服务端 `data/<id>/`；截图位置读 `data.path`。默认不截图，只有二维码、验证码、图表或视觉核对才截目标元素；取数优先 DOM/接口文本。
