@@ -10,7 +10,7 @@
 
 宿主 session 已绑定浏览器时，直接 `dsb …`，不重复传 `--id`/`--session`。独立 Go CLI 使用 `DSB_TASK_ID` 和 `DSB_SESSION`；`--session` 单独只是留档标签，不自动映射 task ID。没有宿主绑定时才初始化独立任务上下文。
 
-常规动作用 `--summary`；`start` 摘要仅展示浏览器基本字段，不重复 profile 路径。摘要无标量结果时的 JSON 兜底最多预览 1200 字符并明确标记截断；错误消息最多预览 400 字符。结构化 result/readback 等各最多 600 字符。`--json`、`--select`、`--out` 仍保留对应完整数据，已有响应可用 `last` 读取，不能重放操作补输出。摘要不是通用隐私过滤器，脚本需主动只返回白名单字段。
+`dsb` 默认输出简洁纯文本（自动裁剪空数组、零计数及 `awaited`/`evalTimeoutMs`/`environmentIdentity` 等冗余元数据，上限 4000 字符）；`dsb js` 成功时直接输出纯文本结果。仅需一行摘要时加 `--summary`：`start` 摘要仅展示浏览器基本字段，不重复 profile 路径；摘要无标量结果时的单行文本兜底最多预览 1200 字符并明确标记截断，错误消息最多预览 400 字符，结构化 result/readback 等各最多 600 字符。需要机器可读的完整 JSON 时使用 `--json`、`--select` 或 `--out`，已有响应可用 `last` 读取，不能重放操作补输出。摘要不是通用隐私过滤器，脚本需主动只返回白名单字段。
 
 阅读页面首选 `dsb state --text-only`，只输出结构化文本，不重复列出元素清单。
 视口外内容用 `--viewport-expansion 1500`（`-1` 表示全部），跨域 frame 用 `--include-frames`。

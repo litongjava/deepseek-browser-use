@@ -95,10 +95,10 @@ func NewPrinter(args *Args) *Printer {
 	}
 }
 
-// Response 打印一次调用的结果:默认「一行摘要 + 完整信封」。
-// payload 给定时(hasPayload=true)改印它,比如只要批量里的某一步。
+// Response 打印一次调用的结果:默认简洁纯文本,`--json` 打印完整 JSON,`--summary`/`--compact` 只出单行摘要。
+// payload 给定时(hasPayload=true)改印它,比如只要批量里的某一步或 JS 返回值。
 func (p *Printer) Response(response *Response, label string, hasIndex bool, index int, hasPayload bool, payload Value) {
-	if p.Select != nil || len(p.Fields) > 0 {
+	if p.Select != nil || len(p.Fields) > 0 || p.Mode == "json" {
 		if hasPayload {
 			p.JSON(payload)
 		} else {
@@ -106,55 +106,78 @@ func (p *Printer) Response(response *Response, label string, hasIndex bool, inde
 		}
 		return
 	}
-	if p.Mode != "json" {
-		prefix := ""
-		if hasIndex {
-			prefix = fmt.Sprintf("#%03d ", index)
+
+	// Specialized concise text formats for high-frequency lifecycle/batch commands.
+	if !hasPayload && !hasIndex {
+		switch label {
+		case "start":
+			p.printLine(formatStartText(response))
+			return
+		case "attach":
+			p.printLine(formatAttachText(response, p.Mode == "compact"))
+			return
+		case "targets":
+			p.printLine(formatTargetsText(response, p.Mode == "compact"))
+			return
 		}
-		verdict := "FAIL"
-		if response.Ok() {
-			verdict = "OK"
+		if p.Mode != "compact" && (asArray(objGet(response.Data(), "results")) != nil ||
+			asArray(objGet(objGet(response.Data(), "data"), "results")) != nil) {
+			p.printLine(formatBatchText(response, label))
+			return
 		}
-		head := fmt.Sprintf("%s%s %s %dms", prefix, label, verdict, response.ElapsedMs)
-		detail := summarize(response.Data())
-		if p.Mode == "compact" && (label == "start" || label == "attach") && response.Ok() {
-			detail = " browser=" + compactText(EncodeJSON(compactBrowserInfo(response.Data()), encCompact), 600)
-		}
-		if p.Mode == "compact" && (label == "attach" || label == "targets") {
-			detail += compactTargets(response.Data())
-		}
-		if !response.Ok() && response.Msg() != "" {
-			message := response.Msg()
-			if p.Mode == "compact" {
-				message = compactText(message, 400)
-			}
-			// The message leads: it names the fix (a suggested method or parameter), and a
-			// caller that truncates the line must still see it.
-			detail = " msg=" + message + detail
-		}
-		if p.Mode == "compact" {
-			for _, key := range []string{"result", "expectResult", "readback", "newTab", "hint", "warning", "popupNote", "nextStep", "execution"} {
-				if value := objGet(response.Data(), key); value != nil {
-					detail += " " + key + "=" + compactText(EncodeJSON(redactCookieRecords(value), encCompact), 600)
-				}
+	}
+
+	prefix := ""
+	if hasIndex {
+		prefix = fmt.Sprintf("#%03d ", index)
+	}
+	verdict := "FAIL"
+	if response.Ok() {
+		verdict = "OK"
+	}
+	head := fmt.Sprintf("%s%s %s %dms", prefix, label, verdict, response.ElapsedMs)
+	detail := summarize(response.Data())
+	if !response.Ok() && response.Msg() != "" {
+		message := compactText(response.Msg(), 400)
+		// The message leads: it names the fix (a suggested method or parameter), and a
+		// caller that truncates the line must still see it.
+		detail = " msg=" + message + detail
+	}
+
+	if p.Mode == "compact" {
+		for _, key := range []string{"result", "expectResult", "readback", "newTab", "hint", "warning", "popupNote", "nextStep", "execution"} {
+			if value := objGet(response.Data(), key); value != nil {
+				detail += " " + key + "=" + formatCompactInline(value, 600)
 			}
 		}
 		p.printLine(head + detail)
 		// 摘要为空时**不能**只回一行「OK 27ms」:那等于把答案吞了(实测 get_tabs / get_console_logs
-		// / get_dialog 都是这样,让人以为「没有数据」)。这时退回一行 JSON,信息不丢、也还是一行。
-		if p.Mode == "compact" && detail == "" {
+		// / get_dialog 都是这样,让人以为「没有数据」)。这时退回单行精简文本,信息不丢、也还是一行。
+		if detail == "" {
 			body := response.Data()
 			if hasPayload {
 				body = payload
 			}
-			p.printLine(compactText(EncodeJSON(redactCookieRecords(body), encCompact), 1200))
+			pruned := pruneRedundantData(body, response.Ok(), false)
+			if pruned == nil {
+				pruned = body
+			}
+			if pruned != nil && !isEmptyJSON(pruned) {
+				p.printLine(formatCompactInline(pruned, 1200))
+			}
 		}
+		return
 	}
-	if p.Mode != "compact" {
-		if hasPayload {
-			p.JSON(payload)
-		} else {
-			p.JSON(response.Envelope)
+
+	// Default plain-text mode: concise header + pruned key/value body (no raw JSON envelope).
+	if hasPayload {
+		p.printLine(formatTextValue(payload, 0, defaultTextOutputLimit))
+		return
+	}
+	p.printLine(head + detail)
+	if pruned := pruneRedundantData(response.Data(), response.Ok(), true); pruned != nil {
+		if rendered := formatTextValue(pruned, 0, defaultTextOutputLimit); rendered != "" {
+			p.printLine(rendered)
 		}
 	}
 }

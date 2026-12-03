@@ -25,7 +25,11 @@ func cmdHealth(client CommandAPI, args *Args, out *Printer) (int, error) {
 	if handled {
 		return verdict(response), nil
 	}
-	out.JSON(value)
+	if out.Mode == "json" {
+		out.JSON(value)
+	} else {
+		out.printLine(formatHealthText(response))
+	}
 	return verdict(response), nil
 }
 
@@ -94,7 +98,11 @@ func cmdConfig(client CommandAPI, args *Args, out *Printer) (int, error) {
 		return 0, err
 	}
 	if !handled {
-		out.JSON(value)
+		if out.Mode == "json" {
+			out.JSON(value)
+		} else {
+			out.Response(response, "config", false, 0, false, nil)
+		}
 	}
 	return verdict(response), nil
 }
@@ -110,7 +118,11 @@ func cmdTasks(client CommandAPI, args *Args, out *Printer) (int, error) {
 		return 0, err
 	}
 	if !handled {
-		out.JSON(value)
+		if out.Mode == "json" {
+			out.JSON(value)
+		} else {
+			out.printLine(formatTasksText(response))
+		}
 	}
 	return verdict(response), nil
 }
@@ -181,13 +193,6 @@ func cmdStart(client CommandAPI, args *Args, out *Printer) (int, error) {
 		return verdict(response), nil
 	}
 	out.Response(response, "start", false, 0, false, nil)
-	if response.Ok() && out.Select == nil && !args.JSON && out.Mode != "compact" {
-		browserInfo := asObj(objGet(response.Data(), "browser"))
-		if browserInfo != nil && browserInfo.Len() > 0 {
-			out.Line(fmt.Sprintf("  引擎=%s 类型=%s profile=%s", objStr(browserInfo, "engine"),
-				objStr(browserInfo, "type"), objStr(browserInfo, "profileDir")))
-		}
-	}
 	return verdict(response), nil
 }
 
@@ -478,10 +483,6 @@ func cmdUpload(client CommandAPI, args *Args, out *Printer) (int, error) {
 		label = filepath.Base(path)
 	}
 	out.Response(response, "upload("+label+")", false, 0, false, nil)
-	if !(args.JSON || args.Compact) && response.Ok() {
-		out.Line("  服务端路径:" + objStr(response.Data(), "path"))
-		out.Line("  可直接喂给 upload_file 的 path:" + objStr(response.Data(), "relativePath"))
-	}
 	return verdict(response), nil
 }
 
@@ -503,7 +504,11 @@ func cmdUploads(client CommandAPI, args *Args, out *Printer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	out.JSON(value)
+	if out.Mode == "json" {
+		out.JSON(value)
+	} else {
+		out.printLine(formatUploadsText(response))
+	}
 	return verdict(response), nil
 }
 
@@ -662,13 +667,17 @@ func cmdJS(client CommandAPI, args *Args, out *Printer) (int, error) {
 	}
 	if out.Mode == "json" || out.Select != nil {
 		out.JSON(value)
-	} else {
-		// JS 的「值」才是重点:默认只打摘要 + 返回值,信封里的截图/序号是噪音
-		if response.Ok() {
-			out.Response(response, "execute_js", false, 0, true, objGet(response.Data(), "result"))
-		} else {
-			out.Response(response, "execute_js", false, 0, false, nil)
+	} else if response.Ok() {
+		result := objGet(response.Data(), "result")
+		if result == nil {
+			if hint := objStr(response.Data(), "hint"); hint != "" {
+				out.Warn(hint)
+			}
 		}
+		// JS 的「值」才是重点:默认直接输出简洁纯文本值(去掉信封/元数据噪音);--summary 走单行摘要
+		out.Response(response, "execute_js", false, 0, true, result)
+	} else {
+		out.Response(response, "execute_js", false, 0, false, nil)
 	}
 	return verdict(response), nil
 }
@@ -845,7 +854,11 @@ func cmdHistory(client *Client, args *Args, out *Printer) (int, error) {
 		out.JSON(envelope)
 		return ExitOK, nil
 	}
-	out.JSON(map[string]any{"recordDir": client.RecordDir, "count": len(summary), "records": summary})
+	if out.Mode == "json" {
+		out.JSON(map[string]any{"recordDir": client.RecordDir, "count": len(summary), "records": summary})
+	} else {
+		out.printLine(formatHistoryText(client.RecordDir, summary))
+	}
 	return ExitOK, nil
 }
 
@@ -964,7 +977,11 @@ func cmdControl(client CommandAPI, args *Args, out *Printer) (int, error) {
 		return 0, err
 	}
 	if !handled {
-		out.JSON(value)
+		if out.Mode == "json" {
+			out.JSON(value)
+		} else {
+			out.Response(response, method, false, 0, false, nil)
+		}
 	}
 	return verdict(response), nil
 }
@@ -982,7 +999,11 @@ func emitCommandResult(response *Response, args *Args, out *Printer, label strin
 	}
 	if !handled || out.Mode == "json" {
 		if args.Index != nil {
-			out.JSON(value)
+			if out.Mode == "json" {
+				out.JSON(value)
+			} else {
+				out.Response(response, label, false, 0, true, value)
+			}
 		} else {
 			out.Response(response, label, false, 0, false, nil)
 		}

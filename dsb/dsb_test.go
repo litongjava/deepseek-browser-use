@@ -269,16 +269,16 @@ func TestPrinterModes(t *testing.T) {
 		t.Errorf("--json 应只输出 JSON,得到 %q", buffer.String())
 	}
 
-	// payload 指定时只印被挑中的那一步
+	// payload 指定时只印被挑中的那一步(默认纯文本格式)
 	buffer = &strings.Builder{}
 	printer = &Printer{Mode: "full", Out: buffer, ErrOut: buffer}
 	printer.Response(sampleResponse(), "commands", false, 0, true, ObjOf("picked", numberFromInt(1)))
 	text := buffer.String()
-	if !strings.Contains(text, "commands OK") || !strings.Contains(text, `"picked": 1`) {
+	if !strings.Contains(text, "picked: 1") || strings.HasPrefix(strings.TrimSpace(text), "{") {
 		t.Errorf("payload 未生效: %q", text)
 	}
 
-	// 摘要为空时不能只回一行「OK 21ms」:那等于把答案吞了,要退回一行 JSON
+	// 摘要为空时不能只回一行「OK 21ms」:那等于把答案吞了,要退回一行简洁文本
 	noSummary := &Response{URL: "http://x", Status: 200, Envelope: ObjOf("data",
 		ObjOf("tabs", []Value{ObjOf("index", numberFromInt(0), "url", "https://a.example")}),
 		"ok", true, "code", numberFromInt(1)), Raw: "{}", ElapsedMs: 21}
@@ -286,8 +286,8 @@ func TestPrinterModes(t *testing.T) {
 	printer = &Printer{Mode: "compact", Out: buffer, ErrOut: buffer}
 	printer.Response(noSummary, "get_tabs", false, 0, false, nil)
 	lines = nonEmptyLines(buffer.String())
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "get_tabs OK") || !strings.Contains(lines[1], `"tabs"`) {
-		t.Errorf("摘要为空时应退回一行 JSON,得到 %v", lines)
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "get_tabs OK") || !strings.Contains(lines[1], "tabs=") || !strings.Contains(lines[1], "https://a.example") {
+		t.Errorf("摘要为空时应退回一行简洁文本,得到 %v", lines)
 	}
 }
 

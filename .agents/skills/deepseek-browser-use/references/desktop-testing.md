@@ -44,12 +44,13 @@ dsb report --record-dir logs/agent/native-test --out report.json --markdown repo
 用于已开启 `WebView.setWebContentsDebuggingEnabled(true)` 的 Android debug 构建（Tauri Android 或原生 WebView 应用；仅在 `BuildConfig.DEBUG` 下开启，release 包不得开启）。`dsb` 会自动查找目标进程 PID 与 `@webview_devtools_remote_<pid>`，分配空闲本地端口建立 `adb forward`，探测 `/json/version`（或 `/json/list`）后再附着，无需手动转发端口：
 
 ```powershell
-dsb --id 2001 targets --adb <serial> --package <pkg> --json
-dsb --id 2001 attach --adb <serial> --package <pkg> --url http://tauri.localhost/mobile/login --json
+dsb --id 2001 targets --adb <serial> --package <pkg>
+dsb --id 2001 attach --adb <serial> --package <pkg> --url http://tauri.localhost/mobile/login
 dsb --id 2001 state --text-only
 dsb --id 2001 close
 ```
 
-- `--endpoint` 与 `--adb`/`--package` 互斥；`--adb` 与 `--package` 必须成对传入，且写在子命令（`targets`/`attach`）之后。
-- `targets` 会在命令结束时立即移除临时 `adb forward`；`attach` 会按任务 ID 记录转发端口，待 `close` 或 `shutdown` 时自动移除（失败时立即清理）。`close` 只断开连接并移除转发，不关闭手机端 App。
+- `--endpoint` 与 `--adb`/`--package` 互斥；`--adb` 与 `--package` 必须成对传入，且写在子命令（`targets`/`attach`）之后。需要完整 JSON 信封时加 `--json`。
+- `targets` 优先通过 HTTP `/json/list` 轻量枚举页面目标，并在命令结束时立即移除临时 `adb forward`；`attach` 会按任务 ID 记录转发端口，待 `close` 或 `shutdown` 时自动移除（失败时立即清理）。`close` 只断开连接并移除转发，不关闭手机端 App。
+- 后端初始化 Playwright driver 时会自动兼容 Android WebView 不支持 `Browser.setDownloadBehavior`（`Browser context management is not supported`）的情况，默认 10049 端口可直接同时服务桌面浏览器与 Android WebView，无需额外开启兼容端口或外部 driver。
 - 发现或转发失败时返回 `actionStatus:not-started`、`retrySafe:true`，错误码包括 `ADB_UNAVAILABLE`、`ANDROID_WEBVIEW_NOT_FOUND`、`ANDROID_WEBVIEW_DEBUG_OFF`、`ADB_FORWARD_FAILED`、`CDP_DISCOVERY_FAILED`。

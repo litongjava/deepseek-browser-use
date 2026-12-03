@@ -37,7 +37,7 @@ dsb --help
 
 ## 30 秒上手
 
-宿主已绑定浏览器任务时直接使用 `dsb …`，不重复传 `--id`/`--session`。独立 CLI 从 `DSB_TASK_ID`/`DSB_SESSION` 接收上下文；`--session` 本身仅是留档名，不自动绑定任务。常规动作用 `--summary`：启动结果仅展示基本浏览器字段，兜底 JSON 预览限 1200 字符，错误消息限 400 字符，超出会提示截断。需要完整数据使用 `--json`、`--select` 或 `--out`；已执行动作通过 `last` 查记录，不重放。
+宿主已绑定浏览器任务时直接使用 `dsb …`，不重复传 `--id`/`--session`。独立 CLI 从 `DSB_TASK_ID`/`DSB_SESSION` 接收上下文；`--session` 本身仅是留档名，不自动绑定任务。CLI 默认输出简洁纯文本（已裁剪空数组、零计数、`awaited`/`evalTimeoutMs`/`environmentIdentity` 等冗余元数据，上限 4000 字符）；仅需一行摘要时用 `--summary`（启动结果仅展示基本浏览器字段，无标量摘要时的单行兜底预览限 1200 字符，错误消息限 400 字符，超出会提示截断）。需要机器可读的完整 JSON 时使用 `--json`、`--select` 或 `--out`；已执行动作通过 `last` 查记录，不重放。
 
 ```bash
 dsb server start # 启动服务(连不上时会自动拉起,一般不用手敲)
@@ -90,7 +90,7 @@ dsb --id 1001 close                           # 关掉任务
 
 | 选项 | 它到底做什么 | 别混淆 |
 | --- | --- | --- |
-| `--summary`(`--compact` 是同一个开关) | **只影响本地输出**:一行摘要 + 不打 JSON。摘要为空的方法(`get_tabs`/`get_console_logs`/`get_dialog`…)会自动退回打印一行 JSON —— 静默只回一句 `get_tabs OK 21ms` 等于把答案吞了 | 它**不会**给服务端发任何精简请求 |
+| `--summary`(`--compact` 是同一个开关) | **只影响本地输出**:只输出一行纯文本摘要。摘要为空的方法(`get_tabs`/`get_console_logs`/`get_dialog`…)会自动退回打印一行精简文本 —— 静默只回一句 `get_tabs OK 21ms` 等于把答案吞了 | 它**不会**给服务端发任何精简请求 |
 | `--response-mode compact` | 请求**信封**里的 `responseMode`（CLI 默认 compact；full 恢复完整响应） | 它是信封级字段,不是 `params` 里的;与上面的 `--summary` 无关 |
 | `--select <路径>` | 本地按点分路径投影(如 `data.fields.0`),**失败响应同样投影** —— 批量里某一步失败时整批 `ok` 是 `false` 但 `data.results` 仍在,`--select data.results.N.…` 正是「只看失败那一步」 | 路径不存在时默认输出 `null`，成功响应转为退出码 3，业务失败仍为 2。加 `--select-lenient` 才退回整封并保留原退出码 |
 

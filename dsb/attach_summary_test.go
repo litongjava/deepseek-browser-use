@@ -42,7 +42,7 @@ func TestAttachSummaryOneLine(t *testing.T) {
 	if code != ExitOK || len(lines) != 1 || !strings.HasPrefix(lines[0], "attach OK ") {
 		t.Fatalf("exit=%d output=%q", code, text)
 	}
-	for _, want := range []string{`"targetId":"42CE"`, `"url":"http://127.0.0.1:18765/index.html"`, `"mode":"external-cdp"`, `"id":"1001"`} {
+	for _, want := range []string{"target=42CE", "url=http://127.0.0.1:18765/index.html", "mode=external-cdp", "id=1001"} {
 		if !strings.Contains(lines[0], want) {
 			t.Errorf("missing %s in %q", want, lines[0])
 		}
@@ -68,26 +68,30 @@ func TestAttachFailureSummary(t *testing.T) {
 	if code != ExitBusiness || len(lines) != 1 || !strings.HasPrefix(lines[0], "attach FAIL ") {
 		t.Fatalf("exit=%d output=%q", code, text)
 	}
-	for _, want := range []string{"matched=2", "count=2", "A|http://a/|42CE", "msg=[EXTERNAL_TARGET_AMBIGUOUS]", `"actionStatus":"not-started"`} {
+	for _, want := range []string{"matched=2", "count=2", "A|http://a/|42CE", "msg=[EXTERNAL_TARGET_AMBIGUOUS]", "actionStatus=not-started"} {
 		if !strings.Contains(lines[0], want) {
 			t.Errorf("missing %s in %q", want, lines[0])
 		}
 	}
 }
 
-func TestAttachTargetsDefaultOutputUnchanged(t *testing.T) {
+func TestAttachTargetsExplicitJSONAndDefaultText(t *testing.T) {
 	for _, envelope := range []string{attachOKEnvelope, targetsEnvelope, attachFailEnvelope} {
 		for _, command := range []string{"attach", "targets"} {
-			for _, flags := range [][]string{nil, {"--json"}} {
-				_, text := runAttachCommand(t, envelope, append([]string{command, "--endpoint", "http://127.0.0.1:9222"}, flags...)...)
-				decoded, err := DecodeJSON(text)
-				if err != nil {
-					t.Fatalf("%s %v: output is not a bare JSON envelope: %q", command, flags, text)
-				}
-				want, _ := DecodeJSON(envelope)
-				if EncodeJSON(decoded, encCompact) != EncodeJSON(want, encCompact) {
-					t.Fatalf("%s %v: envelope changed: %q", command, flags, text)
-				}
+			// Explicit --json must preserve the raw JSON envelope byte-for-byte.
+			_, jsonText := runAttachCommand(t, envelope, command, "--endpoint", "http://127.0.0.1:9222", "--json")
+			decoded, err := DecodeJSON(jsonText)
+			if err != nil {
+				t.Fatalf("%s --json: output is not a bare JSON envelope: %q", command, jsonText)
+			}
+			want, _ := DecodeJSON(envelope)
+			if EncodeJSON(decoded, encCompact) != EncodeJSON(want, encCompact) {
+				t.Fatalf("%s --json: envelope changed: %q", command, jsonText)
+			}
+			// Default mode outputs concise plain text (no JSON envelope).
+			_, text := runAttachCommand(t, envelope, command, "--endpoint", "http://127.0.0.1:9222")
+			if strings.HasPrefix(strings.TrimSpace(text), "{") {
+				t.Fatalf("%s default output should be plain text, got JSON: %q", command, text)
 			}
 		}
 	}

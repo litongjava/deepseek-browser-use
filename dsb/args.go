@@ -96,7 +96,7 @@ func commonSpecs() []argSpec {
 			help: "不把请求与响应写到本地"},
 		{names: []string{"--no-auto-start"}, dest: "no_auto_start",
 			help: "连不上服务时不自动拉起后端(默认会自动拉起,见 `dsb server --help`)"},
-		{names: []string{"--json"}, dest: "json", help: "只输出 JSON(便于管道)"},
+		{names: []string{"--json"}, dest: "json", help: "输出完整 JSON 信封(默认输出简洁纯文本;需要管道/jq 解析时加此开关)"},
 		{names: []string{"--select"}, dest: "select", takesValue: true, metavar: "PATH",
 			help: "Select one dot-separated field path, e.g. data.text or data.results.1.data.changed. " +
 				"Comma-separated paths are not supported. Missing paths print null (exit 3 on successful responses). Automatic records redact structured credentials and sensitive input."},

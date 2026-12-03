@@ -13,7 +13,7 @@ func TestCompactStartOmitsPrivatePaths(t *testing.T) {
 		"browser", ObjOf("headless", false, "type", "chrome", "profileDir", "private-profile-path", "note", strings.Repeat("detail", 1000))))}
 	printer.Response(response, "start", false, 0, false, nil)
 	text := output.String()
-	if strings.Contains(text, "private-profile-path") || strings.Contains(text, "detail") || !strings.Contains(text, `"headless":false`) || len(nonEmptyLines(text)) != 1 {
+	if strings.Contains(text, "private-profile-path") || strings.Contains(text, "detail") || !strings.Contains(text, "headless=false") || len(nonEmptyLines(text)) != 1 {
 		t.Fatal(text)
 	}
 }
@@ -42,7 +42,7 @@ func TestCompactFailureMessageBounded(t *testing.T) {
 	response := &Response{Envelope: ObjOf("ok", false, "msg", strings.Repeat("failure\n", 1000),
 		"data", ObjOf("execution", ObjOf("commandId", "42", "actionStatus", "unknown")))}
 	printer.Response(response, "click", false, 0, false, nil)
-	if len(nonEmptyLines(output.String())) != 1 || !strings.Contains(output.String(), `"commandId":"42"`) || !strings.Contains(output.String(), "truncated") {
+	if len(nonEmptyLines(output.String())) != 1 || !strings.Contains(output.String(), "commandId=42") || !strings.Contains(output.String(), "truncated") {
 		t.Fatal(output.String())
 	}
 }

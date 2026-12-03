@@ -404,6 +404,12 @@ public class PlaywrightService {
     if (!listOnly && INSTANCES.containsKey(taskId)) {
       return notStartedFailure("TASK_ALREADY_EXISTS", "Task already exists; close it before attaching", Kv.create());
     }
+    if (listOnly) {
+      List<Kv> httpTargets = PlaywrightDriverCompat.listTargetsOverHttp(endpoint, 5000);
+      if (httpTargets != null) {
+        return RespBodyVo.ok(Kv.by("targets", httpTargets).set("mode", "external-cdp"));
+      }
+    }
     // Reuse the shared driver; closing a connectOverCDP Browser only drops this connection and leaves the
     // external host and its pages running.
     Browser browser = null;
@@ -2147,6 +2153,7 @@ public class PlaywrightService {
     synchronized (PlaywrightService.class) {
       if (sharedPlaywright == null) {
         long startedAt = System.currentTimeMillis();
+        PlaywrightDriverCompat.ensureWebViewCompatDriver();
         sharedPlaywright = Playwright.create();
         log.info("创建共享 Playwright(driver),耗时 {}ms", System.currentTimeMillis() - startedAt);
       }

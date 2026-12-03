@@ -158,7 +158,11 @@ func cmdProfiles(client CommandAPI, args *Args, out *Printer) (int, error) {
 		return 0, err
 	}
 	if !handled {
-		out.JSON(value)
+		if out.Mode == "json" {
+			out.JSON(value)
+		} else {
+			out.Response(response, method, false, 0, false, nil)
+		}
 	}
 	return verdict(response), nil
 }

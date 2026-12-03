@@ -86,7 +86,7 @@ func TestCompactIncludesStructuredResult(t *testing.T) {
 	printer := &Printer{Mode: "compact", Out: &out, ErrOut: io.Discard}
 	response := &Response{Envelope: ObjOf("ok", true, "data", ObjOf("seq", numberFromInt(1), "result", ObjOf("saved", true)))}
 	printer.Response(response, "execute_js", false, 0, false, nil)
-	if !strings.Contains(out.String(), `result={"saved":true}`) {
+	if !strings.Contains(out.String(), `result=(saved=true)`) {
 		t.Fatal(out.String())
 	}
 }

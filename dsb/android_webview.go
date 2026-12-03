@@ -507,10 +507,10 @@ func cmdAttachOrTargets(client *Client, args *Args, out *Printer) (int, error) {
 				return 0, prepErr
 			}
 			if !handled {
-				if out.Mode == "compact" {
-					out.Response(response, args.Command, false, 0, false, nil)
-				} else {
+				if out.Mode == "json" {
 					out.JSON(value)
+				} else {
+					out.Response(response, args.Command, false, 0, false, nil)
 				}
 			}
 			return verdict(response), nil
@@ -546,11 +546,10 @@ func cmdAttachOrTargets(client *Client, args *Args, out *Printer) (int, error) {
 		return 0, err
 	}
 	if !handled {
-		// 默认 / --json 保持原样只印整封;--summary 走与其他命令相同的一行摘要
-		if out.Mode == "compact" {
-			out.Response(response, args.Command, false, 0, false, nil)
-		} else {
+		if out.Mode == "json" {
 			out.JSON(value)
+		} else {
+			out.Response(response, args.Command, false, 0, false, nil)
 		}
 	}
 	return verdict(response), nil
