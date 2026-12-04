@@ -123,7 +123,7 @@ dsb 不执行 Node/Playwright 脚本，按下表逐步改写成 `commands`：
 | `page.on('console')` | 末尾 `get_console_logs` |
 | 需要麦克风/摄像头 | `dsb start --fake-media`，再按需 `grant_permissions` |
 
-关键动作带 `expect` 读业务状态。`batch` 和 `job` 支持 `--out` / `--grep`；`--async --wait --json` 的 stdout 只有最终回执，进度走 stderr。
+关键动作带 `expect` 读业务状态。`batch` 和 `job` 支持 `--out` / `--grep`；`--async --wait` 的进度走 stderr，最终回执以简洁纯文本输出到 stdout。
 
 ## 八、执行 JavaScript
 

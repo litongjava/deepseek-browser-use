@@ -1235,8 +1235,12 @@ func TestPidRecordMatchesPort(t *testing.T) {
 	}
 }
 
-// TestServerStatusJSONShape:status --json 的字段是稳定的(脚本要按它取值)。
-func TestServerStatusJSONShape(t *testing.T) {
+// TestServerStatusPlainText: status 输出简洁纯文本，且 --json 参数已被移除。
+func TestServerStatusPlainText(t *testing.T) {
+	if _, err := parseArgs([]string{"health", "--json"}); err == nil {
+		t.Fatalf("expected --json flag to be rejected after removal")
+	}
+
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -1257,25 +1261,16 @@ func TestServerStatusJSONShape(t *testing.T) {
 	// 挑一个几乎肯定没人监听的端口,免得撞上真在跑的服务
 	port := 6553
 	build := &strings.Builder{}
-	args := &Args{JSON: true, Port: &port}
-	printer := &Printer{Mode: "json", Out: build, ErrOut: build}
-	// cmdServer 会先把端口解析成 Endpoint 再交给 status,这里照同样的形状构造
+	args := &Args{Port: &port}
+	printer := &Printer{Mode: "full", Out: build, ErrOut: build}
 	endpoint := Endpoint{BaseURL: baseURLFor(DefaultHost, port), Host: DefaultHost, Port: port,
 		Local: true, Origin: "命令行 --port"}
 	if code, err := cmdServerStatus(args, printer, endpoint); err != nil || code != ExitOK {
 		t.Fatalf("cmdServerStatus = %d, %v", code, err)
 	}
-	value, err := DecodeJSON(build.String())
-	if err != nil {
-		t.Fatalf("status --json 不是合法 JSON:%q", build.String())
-	}
-	for _, key := range []string{"baseUrl", "port", "healthy", "repoDir", "pidFile", "outLog"} {
-		if !asObj(value).Has(key) {
-			t.Errorf("status --json 缺字段 %s:%s", key, build.String())
-		}
-	}
-	if healthy, _ := objGet(value, "healthy").(bool); healthy {
-		t.Errorf("端口 %d 不该是健康的", port)
+	out := build.String()
+	if !strings.Contains(out, "没起") || !strings.Contains(out, repo) {
+		t.Errorf("status plain text missing expected fields: %q", out)
 	}
 }
 

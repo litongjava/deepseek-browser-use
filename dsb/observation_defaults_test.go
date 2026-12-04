@@ -34,7 +34,7 @@ func TestObservationOptionsWireContract(t *testing.T) {
 				io.WriteString(w, `{"ok":true,"data":{"text":"ready"}}`)
 			}))
 			defer server.Close()
-			argv := append([]string{"--base-url", server.URL, "--no-record", "--no-auto-start", "--json"}, tc.argv...)
+			argv := append([]string{"--base-url", server.URL, "--no-record", "--no-auto-start"}, tc.argv...)
 			if code := run(argv); code != ExitOK || calls != 1 {
 				t.Fatalf("exit=%d requests=%d", code, calls)
 			}

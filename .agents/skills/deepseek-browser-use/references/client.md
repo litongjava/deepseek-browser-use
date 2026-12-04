@@ -10,7 +10,7 @@
 
 宿主 session 已绑定浏览器时，直接 `dsb …`，不重复传 `--id`/`--session`。独立 Go CLI 使用 `DSB_TASK_ID` 和 `DSB_SESSION`；`--session` 单独只是留档标签，不自动映射 task ID。没有宿主绑定时才初始化独立任务上下文。
 
-`dsb`（含 `--out`、`--grep`、`last`、`report`）默认输出简洁纯文本（自动裁剪空数组、零计数及 `awaited`/`evalTimeoutMs`/`environmentIdentity` 等冗余元数据，终端上限 4000 字符，`--out` 写文件不截断）；`dsb js` 成功时直接输出纯文本结果。仅需一行摘要时加 `--summary`：`start` 摘要仅展示浏览器基本字段，不重复 profile 路径；摘要无标量结果时的单行文本兜底最多预览 1200 字符并明确标记截断，错误消息最多预览 400 字符，结构化 result/readback 等各最多 600 字符。仅在需要机器可读的完整 JSON 时使用 `--json`（或 `--select`/`--fields`），已有响应可用 `last` 读取，不能重放操作补输出。摘要不是通用隐私过滤器，脚本需主动只返回白名单字段。
+`dsb`（含 `--out`、`--grep`、`last`、`report`）统一输出简洁纯文本（不支持 `--json`，自动裁剪空数组、零计数及 `awaited`/`evalTimeoutMs`/`environmentIdentity` 等冗余元数据，终端上限 4000 字符，`--out` 写文件不截断）；`dsb js` 成功时直接输出纯文本结果。仅需一行摘要时加 `--summary`：`start` 摘要仅展示浏览器基本字段，不重复 profile 路径；摘要无标量结果时的单行文本兜底最多预览 1200 字符并明确标记截断，错误消息最多预览 400 字符，结构化 result/readback 等各最多 600 字符。需要提取特定字段时使用 `--select` / `--fields`，已有响应可用 `last` 读取，不能重放操作补输出。摘要不是通用隐私过滤器，脚本需主动只返回白名单字段。
 
 阅读页面首选 `dsb state --text-only`，只输出结构化文本，不重复列出元素清单。
 视口外内容用 `--viewport-expansion 1500`（`-1` 表示全部），跨域 frame 用 `--include-frames`。
@@ -23,12 +23,12 @@
 **路径不存在时：stdout 打 `null`、退出码 `3`（用法错）。** 以前是「退回打印整封 + 退出码仍是 0」——
 按路径取值的调用方会拿到形状完全不同的东西，却看不到任何失败信号，对脚本和智能体是最坏的一种失败。
 要旧行为请加 `--select-lenient`（退回整封、退出码不变），它会在 stderr 说明是退回去了。
-`--text-only` 是纯文本便利选项，与 `--json`/`--select` 同用时后两者优先。
+`--text-only` 是纯文本便利选项，与 `--select` 同用时后者优先。
 快照不可靠或动作结果未知时，筛选模式仍在 stderr 提示，不能靠选出的一个字段判断业务完成。
 
 ### 输出失败与动作执行分开处理
 
-`dsb list_methods` 与 `dsb methods` 是等价的客户端子命令，共用过滤、输出选项与退出码；例如 `dsb list_methods click --json` 按名称子串过滤（不区分大小写），不会执行方法。`dsb run list_methods` 仍用于调用协议方法。旧版 CLI 若不认识新别名，先用 `dsb methods` 并更新 CLI。任务 ID 必须为数字。`--select` 是单路径，不是逗号分隔的多字段查询。多字段用可重复的 `--fields alias=path`，例如 `--fields url=data.url --fields result=data.result`。返回以别名为键的对象；别名不可重复，不能与 `--select`/`--select-lenient` 混用。缺失字段为 null：原命令成功时退出 3，原命令失败时保留业务退出码 2；已有 null 不算缺失。同时带 `--out` 时，文件保存完整响应，stdout 仍输出投影，写入确认改走 stderr。
+`dsb list_methods` 与 `dsb methods` 是等价的客户端子命令，共用过滤、输出选项与退出码；例如 `dsb list_methods click` 按名称子串过滤（不区分大小写），不会执行方法。`dsb run list_methods` 仍用于调用协议方法。旧版 CLI 若不认识新别名，先用 `dsb methods` 并更新 CLI。任务 ID 必须为数字。`--select` 是单路径，不是逗号分隔的多字段查询。多字段用可重复的 `--fields alias=path`，例如 `--fields url=data.url --fields result=data.result`。返回以别名为键的对象；别名不可重复，不能与 `--select`/`--select-lenient` 混用。缺失字段为 null：原命令成功时退出 3，原命令失败时保留业务退出码 2；已有 null 不算缺失。同时带 `--out` 时，文件保存完整响应，stdout 仍输出投影，写入确认改走 stderr。
 
 字段不存在只能在收到回执后判断，因此退出码 3 不等于动作没有执行。优先读取当前会话留档、`dsb last` 或新页面状态，不要重新点击、提交或导航来修复显示问题。`--out` 与 `--select`/`--fields` 同用时，文件保存完整响应，stdout 照常输出投影并保留退出码 3。
 
@@ -213,34 +213,33 @@ dsb health --out health.txt
 dsb state --out state.txt
 ```
 
-``--out``默认以不截断的纯文本保存完整响应（加 ``--json`` 保存原始 JSON），不受``--select``投影影响；业务失败退出码仍为2。截图降级与业务断言分开登记，详见 [testing-evidence.md](testing-evidence.md)。
+``--out``以不截断的纯文本保存完整响应，不受``--select``投影影响；业务失败退出码仍为2。截图降级与业务断言分开登记，详见 [testing-evidence.md](testing-evidence.md)。
 
 ### 默认精简响应与截图文件
 
-CLI 默认请求 `responseMode:compact`。正常成功回执省略常规执行、零重试和正常截图诊断；失败、状态未知和截图降级仍保留诊断。`--diagnostics` 跳过裁剪，`--response-mode full` 请求完整响应。`--json` 决定终端与 `--out` 输出完整 JSON；`--summary` 只决定本地摘要。
+CLI 默认请求 `responseMode:compact`。正常成功回执省略常规执行、零重试和正常截图诊断；失败、状态未知和截图降级仍保留诊断。`--diagnostics` 跳过裁剪，`--response-mode full` 请求完整响应。`--summary` 只决定本地摘要。
 
-`--out` 默认保存当前模式下收到的纯文本响应（加 `--json` 保存原始 JSON），不是图片，也不会恢复被服务端省略的字段。自动留档和 `last` 同样不能恢复这些字段；不要重放写操作来补诊断，必要时使用只读 `diagnose` 查看最近命令。
+`--out` 保存当前模式下收到的纯文本响应，不是图片，也不会恢复被服务端省略的字段。自动留档和 `last` 同样不能恢复这些字段；不要重放写操作来补诊断，必要时使用只读 `diagnose` 查看最近命令。
 
 ```powershell
-# 复用已启动且由自己拥有的任务 ID（需 ConvertFrom-Json 时显式加 --json）
-dsb --id 1001 --session example run screenshot --json --out shot-response.json
+# 复用已启动且由自己拥有的任务 ID
+dsb --id 1001 --session example run screenshot --out shot-response.txt
 if ($LASTEXITCODE -ne 0) {
   throw 'Read the response and diagnostics before continuing'
 }
-$result = Get-Content 'shot-response.json' -Raw -Encoding UTF8 | ConvertFrom-Json
-$result.data.path
+Get-Content 'shot-response.txt' -Raw -Encoding UTF8
 ```
 
-`data.path` 是服务端文件路径；远程服务使用 `data.url`，相对 URL 需按服务地址解析。不要将 JSON 输出文件命名为 `.png`。仅需路径时可在原命令使用 `--select data.path`。PowerShell 启动时若 profile 被执行策略拦截，宿主应使用 `powershell.exe -NoProfile`，无需修改系统执行策略。
+`data.path` 是服务端文件路径；远程服务使用 `data.url`，相对 URL 需按服务地址解析。不要将输出文件命名为 `.png`。仅需路径时可在原命令使用 `--select data.path --raw`。PowerShell 启动时若 profile 被执行策略拦截，宿主应使用 `powershell.exe -NoProfile`，无需修改系统执行策略。
 
 ### batch/job 输出与 PowerShell 退出码
 
-`batch --async --wait --json` 和 `job --wait --json` 的 stdout 仅输出一个最终响应信封，进度在 stderr；非等待 job 查询的 ok 表示查询成功，执行状态看 data.status。`--out` 保存收到的响应；成功保存不改变执行退出码，保存失败会明确报错，不能重放动作补文件。
+`batch --async --wait` 和 `job --wait` 的进度在 stderr，stdout 输出最终纯文本响应；非等待 job 查询的 ok 表示查询成功，执行状态看 data.status。`--out` 保存收到的纯文本响应；成功保存不改变执行退出码，保存失败会明确报错，不能重放动作补文件。
 
 ```powershell
-dsb batch steps.json --async --wait --json --out result.json
+dsb batch steps.json --async --wait --out result.txt
 $dsbExit = $LASTEXITCODE
-$result = Get-Content result.json -Raw -Encoding UTF8 | ConvertFrom-Json
+Get-Content result.txt -Raw -Encoding UTF8
 # 脚本退出时传递原生命令状态；不要用后续 PowerShell 命令的状态代替。
 exit $dsbExit
 ```

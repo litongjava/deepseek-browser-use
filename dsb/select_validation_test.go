@@ -194,11 +194,6 @@ func TestOutAloneUnchanged(t *testing.T) {
 	if !strings.Contains(file, "页面标题") {
 		t.Errorf("file=%q", file)
 	}
-	// --json --out 不带投影:维持现状(stdout 不打中文确认)
-	code, stdout, _, _ = outProjectionCase(t, client, cmdRun, "run", "get_title", "--json")
-	if code != ExitOK || stdout != "" {
-		t.Errorf("--json --out: exit=%d stdout=%q", code, stdout)
-	}
 }
 
 func TestTaskIDSourceDiagnostics(t *testing.T) {

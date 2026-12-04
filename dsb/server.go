@@ -115,14 +115,6 @@ func cmdServerTarget(args *Args, out *Printer) (int, error) {
 		}
 		sort.Strings(names)
 
-		if args.JSON {
-			items := make([]Value, 0, len(names))
-			for _, targetName := range names {
-				items = append(items, describeTarget(targetName, config.Targets[targetName]))
-			}
-			out.JSON(items)
-			return ExitOK, nil
-		}
 		out.Line(fmt.Sprintf("已登记的目标(%s):", path))
 		for _, targetName := range names {
 			target := config.Targets[targetName]
@@ -409,47 +401,6 @@ func cmdServerStatus(args *Args, out *Printer, endpoint Endpoint) (int, error) {
 			activeTasks = count
 			taskDetails = details
 		}
-	}
-
-	if args.JSON {
-		result := ObjOf("baseUrl", baseURL, "port", numberFromInt(port), "healthy", healthy,
-			"local", endpoint.Local, "endpointSource", endpoint.Origin)
-		if repoDir != "" {
-			result.Set("repoDir", repoDir)
-			result.Set("repoSource", source)
-			result.Set("pidFile", layout.pidFile())
-			result.Set("outLog", layout.outLog())
-			result.Set("errLog", layout.errLog())
-			if pid != 0 {
-				result.Set("pid", numberFromInt(pid))
-				result.Set("pidAlive", pidAlive)
-			}
-			if selected != "" {
-				result.Set("jar", selected)
-			}
-			items := make([]Value, 0, len(candidates))
-			for _, candidate := range candidates {
-				item := ObjOf("path", candidate.Path, "source", candidate.Source,
-					"selected", candidate.Path == selected)
-				if candidate.Detail != "" {
-					item.Set("detail", candidate.Detail)
-				}
-				if !candidate.ModTime.IsZero() {
-					item.Set("modTime", candidate.ModTime.Format(time.RFC3339))
-				}
-				items = append(items, item)
-			}
-			result.Set("candidates", items)
-			if running != "" {
-				result.Set("runningJar", running)
-				result.Set("restartNeeded", restartNeeded)
-			}
-		}
-		if activeTasks >= 0 {
-			result.Set("activeTasks", numberFromInt(activeTasks))
-		}
-		out.JSON(result)
-		return ExitOK, nil
 	}
 
 	health := "没起"

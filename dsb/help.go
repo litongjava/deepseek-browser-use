@@ -50,7 +50,7 @@ func printHelp(command string) {
 		fmt.Fprintf(writer, "usage: dsb [-h] [--version] [--base-url BASE_URL] [--host HOST] [--port PORT]\n")
 		fmt.Fprintf(writer, "           [--id ID] [--timeout TIMEOUT] [--session SESSION]\n")
 		fmt.Fprintf(writer, "           [--record-dir RECORD_DIR] [--no-record] [--no-auto-start]\n")
-		fmt.Fprintf(writer, "           [--json] [--select PATH]\n")
+		fmt.Fprintf(writer, "           [--select PATH]\n")
 		fmt.Fprintf(writer, "           [--compact] [--response-mode MODE] [--diagnostics] [--index INDEX]\n")
 		fmt.Fprintf(writer, "           [-v]\n")
 		fmt.Fprintf(writer, "           {%s}\n           ...\n\n", strings.Join(commandNames, ","))

@@ -47,7 +47,7 @@ func TestBatchAndJobOutputPreserveFailure(t *testing.T) {
 	source := filepath.Join(dir, "steps.json")
 	os.WriteFile(source, []byte(`[{"get_title":{}}]`), 0600)
 	for _, argv := range [][]string{{"batch", source}, {"job", "j"}, {"batch", source, "--async", "--wait"}, {"job", "j", "--wait"}} {
-		args, err := parseArgs(append(argv, "--json", "--out", filepath.Join(dir, "result.json")))
+		args, err := parseArgs(append(argv, "--out", filepath.Join(dir, "result.txt")))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,8 +65,8 @@ func TestBatchAndJobOutputPreserveFailure(t *testing.T) {
 		if err != nil || code != ExitBusiness {
 			t.Fatalf("%v: %d %v", argv, code, err)
 		}
-		if _, err = DecodeJSON(output.String()); err != nil {
-			t.Fatalf("stdout not JSON: %q", output.String())
+		if strings.TrimSpace(output.String()) == "" {
+			t.Fatalf("expected plain text output on stdout, got empty")
 		}
 	}
 }
@@ -79,12 +79,12 @@ func (c *asyncEvidenceClient) WaitJob(jobID string, poll, timeout float64, tick 
 	return r, nil
 }
 
-func TestAsyncWaitPrintsOnlyFinalJSONAndPreservesJobFailureOnExportError(t *testing.T) {
+func TestAsyncWaitPrintsPlainTextAndPreservesJobFailureOnExportError(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "steps.json")
 	os.WriteFile(source, []byte(`[{"get_title":{}}]`), 0600)
-	for _, destination := range []string{filepath.Join(dir, "result.json"), dir} {
-		args, err := parseArgs([]string{"batch", source, "--async", "--wait", "--json", "--out", destination})
+	for _, destination := range []string{filepath.Join(dir, "result.txt"), dir} {
+		args, err := parseArgs([]string{"batch", source, "--async", "--wait", "--out", destination})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,9 +98,8 @@ func TestAsyncWaitPrintsOnlyFinalJSONAndPreservesJobFailureOnExportError(t *test
 			t.Fatalf("code=%d err=%v", code, err)
 		}
 		if destination != dir {
-			value, err := DecodeJSON(stdout.String())
-			if err != nil || objStr(objGet(value, "data"), "status") != "failed" {
-				t.Fatalf("%v %q", err, stdout.String())
+			if !strings.Contains(stdout.String(), "failed") && !strings.Contains(stdout.String(), "已写入") {
+				t.Fatalf("unexpected stdout: %q", stdout.String())
 			}
 		} else if !strings.Contains(stderr.String(), "Output failed") {
 			t.Fatal(stderr.String())

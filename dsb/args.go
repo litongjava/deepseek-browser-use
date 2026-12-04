@@ -54,7 +54,7 @@ var commandHelp = map[string]string{
 	"config":       "服务端生效配置",
 	"tasks":        "当前活着的任务",
 	"last":         "读取本会话最近响应;显式 --id 按任务筛选",
-	"history":      "按方法回查最近的请求/响应记录(--method 过滤,--json 选第几条重放)",
+	"history":      "按方法回查最近的请求/响应记录(--method 过滤,--index 选第几条重放)",
 	"recipes":      "配方列表;--run 直接跑一个",
 	"profiles":     "列出可用浏览器 profiles",
 	"profile":      "管理 profiles: list / clone / delete",
@@ -96,7 +96,6 @@ func commonSpecs() []argSpec {
 			help: "不把请求与响应写到本地"},
 		{names: []string{"--no-auto-start"}, dest: "no_auto_start",
 			help: "连不上服务时不自动拉起后端(默认会自动拉起,见 `dsb server --help`)"},
-		{names: []string{"--json"}, dest: "json", help: "输出完整 JSON 信封(默认输出简洁纯文本;需要管道/jq 解析时加此开关)"},
 		{names: []string{"--select"}, dest: "select", takesValue: true, metavar: "PATH",
 			help: "Select one dot-separated field path, e.g. data.text or data.results.1.data.changed. " +
 				"Comma-separated paths are not supported. Missing paths print null (exit 3 on successful responses). Automatic records redact structured credentials and sensitive input."},
@@ -121,9 +120,9 @@ func commonSpecs() []argSpec {
 func outputSwitches() []argSpec {
 	return []argSpec{
 		{names: []string{"--out"}, dest: "out", takesValue: true, metavar: "FILE",
-			help: "把响应写进文件（默认纯文本，--json 时写原始 JSON），标准输出只留一行提示"},
+			help: "把纯文本响应写进文件，标准输出只留一行提示"},
 		{names: []string{"--grep"}, dest: "grep", takesValue: true, metavar: "REGEX",
-			help: "只打印响应中匹配该正则的行（默认纯文本，--json 时匹配 JSON），并附一行「共 N 行、命中 M 行」"},
+			help: "只打印纯文本响应中匹配该正则的行，并附一行「共 N 行、命中 M 行」"},
 	}
 }
 
@@ -318,7 +317,6 @@ type Args struct {
 	RecordDir     *string
 	NoRecord      bool
 	NoAutoStart   bool
-	JSON          bool
 	Select        *string
 	SelectLenient bool
 	Compact       bool
@@ -678,7 +676,6 @@ func parseArgs(argv []string) (*Args, error) {
 			}
 			seen[alias] = true
 		}
-		args.JSON = true
 	}
 	if args.Command == "attach" || args.Command == "targets" {
 		hasEndpoint := args.Endpoint != nil && *args.Endpoint != ""
@@ -897,7 +894,6 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 
 	args.NoRecord = flags["no_record"]
 	args.NoAutoStart = flags["no_auto_start"]
-	args.JSON = flags["json"]
 	args.Compact = flags["compact"]
 	args.Diagnostics = flags["diagnostics"]
 	args.Verbose = flags["verbose"]

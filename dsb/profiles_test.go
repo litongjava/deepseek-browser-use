@@ -81,7 +81,7 @@ func TestProfileCommandWireContract(t *testing.T) {
 				io.WriteString(w, `{"ok":true,"data":{"profiles":[],"profile":{"name":"litongjava"},"copiedFiles":2,"copiedBytes":10,"warning":"Login is not guaranteed"}}`)
 			}))
 			defer server.Close()
-			argv := append([]string{"--base-url", server.URL, "--no-record", "--no-auto-start", "--json"}, tc.argv...)
+			argv := append([]string{"--base-url", server.URL, "--no-record", "--no-auto-start"}, tc.argv...)
 			if code := run(argv); code != ExitOK {
 				t.Errorf("exit = %d", code)
 			}

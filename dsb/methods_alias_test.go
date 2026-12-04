@@ -26,7 +26,7 @@ func TestListMethodsMatchesMethods(t *testing.T) {
 			}
 			io.WriteString(w, envelope)
 		}))
-		for _, options := range [][]string{nil, {"CLICK"}, {"click", "--json"}, {"missing", "--compact"}, {"--select", "ok"}, {"--grep", "click"}, {"--out", filepath.Join(t.TempDir(), "methods.json")}} {
+		for _, options := range [][]string{nil, {"CLICK"}, {"click"}, {"missing", "--compact"}, {"--select", "ok"}, {"--grep", "click"}, {"--out", filepath.Join(t.TempDir(), "methods.txt")}} {
 			var wantOutput, wantFile string
 			for _, command := range []string{"methods", "list_methods"} {
 				argv := append([]string{"--base-url", server.URL, "--id", "1001", "--session", "methods-alias-test", "--no-auto-start", "--no-record", command}, options...)

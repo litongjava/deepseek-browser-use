@@ -54,7 +54,7 @@ func writeTextFile(path string, text string) error {
 	return err
 }
 
-// Printer 是输出策略:默认「摘要 + JSON」,`--json` 只出 JSON,`--compact`(`--summary`)只出摘要。
+// Printer 是输出策略:默认输出简洁纯文本,`--compact`(`--summary`)只出摘要,`--select`/`--fields` 只出投影结果。
 //
 // `--summary` 是**本地输出**开关,与服务端协议里的 `responseMode:"compact"`(响应精简模式)不是
 // 一回事 —— 后者要用 `--response-mode compact` 传。同名但不同义,以前实测照文档用错过一次,
@@ -79,7 +79,7 @@ type Printer struct {
 // NewPrinter 按命令行开关造一个 Printer(对应 Python 的 printer_for)。
 func NewPrinter(args *Args) *Printer {
 	mode := "full"
-	if args.JSON || args.Select != nil || len(args.Fields) > 0 {
+	if args.Select != nil || len(args.Fields) > 0 {
 		mode = "json"
 	} else if args.Compact {
 		mode = "compact"
@@ -399,12 +399,7 @@ func emitSideOutput(printer *Printer, args *Args, value Value) (bool, error) {
 		return false, nil
 	}
 	projecting := printer.Select != nil || len(printer.Fields) > 0
-	var text string
-	if args.JSON {
-		text = EncodeJSON(value, encIndent2)
-	} else {
-		text = formatSideOutputText(value)
-	}
+	text := formatSideOutputText(value)
 	if args.Out != nil {
 		if err := writeTextFile(*args.Out, text); err != nil {
 			return false, usageErrorf("写不了文件 %s:%v", *args.Out, err)

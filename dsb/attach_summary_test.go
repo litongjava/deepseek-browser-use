@@ -75,19 +75,9 @@ func TestAttachFailureSummary(t *testing.T) {
 	}
 }
 
-func TestAttachTargetsExplicitJSONAndDefaultText(t *testing.T) {
+func TestAttachTargetsDefaultText(t *testing.T) {
 	for _, envelope := range []string{attachOKEnvelope, targetsEnvelope, attachFailEnvelope} {
 		for _, command := range []string{"attach", "targets"} {
-			// Explicit --json must preserve the raw JSON envelope byte-for-byte.
-			_, jsonText := runAttachCommand(t, envelope, command, "--endpoint", "http://127.0.0.1:9222", "--json")
-			decoded, err := DecodeJSON(jsonText)
-			if err != nil {
-				t.Fatalf("%s --json: output is not a bare JSON envelope: %q", command, jsonText)
-			}
-			want, _ := DecodeJSON(envelope)
-			if EncodeJSON(decoded, encCompact) != EncodeJSON(want, encCompact) {
-				t.Fatalf("%s --json: envelope changed: %q", command, jsonText)
-			}
 			// Default mode outputs concise plain text (no JSON envelope).
 			_, text := runAttachCommand(t, envelope, command, "--endpoint", "http://127.0.0.1:9222")
 			if strings.HasPrefix(strings.TrimSpace(text), "{") {

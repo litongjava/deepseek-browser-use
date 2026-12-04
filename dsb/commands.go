@@ -70,7 +70,7 @@ func cmdMethods(client CommandAPI, args *Args, out *Printer) (int, error) {
 		}
 		names = filtered
 	}
-	if args.JSON {
+	if out.Mode == "json" {
 		out.JSON(ObjOf("count", numberFromInt(len(names)), "methods", stringsToValues(names)))
 	} else if args.Compact {
 		fmt.Fprintln(out.Out, strings.Join(names, " "))
@@ -154,7 +154,7 @@ func cmdRecipes(client CommandAPI, args *Args, out *Printer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if args.JSON || !response.Ok() {
+	if out.Mode == "json" || !response.Ok() {
 		out.JSON(value)
 		return verdict(response), nil
 	}
@@ -575,7 +575,7 @@ func cmdState(client CommandAPI, args *Args, out *Printer) (int, error) {
 	if handled {
 		return verdict(response), nil
 	}
-	if args.JSON || out.Select != nil || len(out.Fields) > 0 || !response.Ok() {
+	if out.Select != nil || len(out.Fields) > 0 || !response.Ok() {
 		out.JSON(value)
 		return verdict(response), nil
 	}

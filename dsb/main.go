@@ -35,9 +35,6 @@ func run(argv []string) int {
 		return ExitUsage
 	}
 
-	if args.Select != nil {
-		args.JSON = true
-	}
 	out := NewPrinter(args)
 
 	// `server` 管的是后端进程本身,不需要(也不该)先建一个连服务的客户端:

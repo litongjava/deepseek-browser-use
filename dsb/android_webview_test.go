@@ -35,7 +35,7 @@ func TestAttachTargetsAndroidArgValidation(t *testing.T) {
 	valid := [][]string{
 		{"attach", "--adb", "7c326b3e", "--package", "com.example.app"},
 		{"attach", "--adb", "7c326b3e", "--package", "com.example.app", "--url", "http://tauri.localhost/"},
-		{"targets", "--adb", "7c326b3e", "--package", "com.example.app", "--json"},
+		{"targets", "--adb", "7c326b3e", "--package", "com.example.app"},
 	}
 	for _, argv := range valid {
 		args, err := parseArgs(argv)

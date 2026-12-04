@@ -26,12 +26,6 @@ func TestHealthDefaultTextAndExplicitJSON(t *testing.T) {
 			t.Errorf("redundant %q should be omitted from %q", unwanted, out)
 		}
 	}
-
-	// Explicit --json still emits full JSON envelope.
-	code, jout, _ := runWithStreams(t, env, "health", "--json")
-	if code != ExitOK || !strings.HasPrefix(strings.TrimSpace(jout), "{") || !strings.Contains(jout, "backend.jar") {
-		t.Fatalf("--json failed: code=%d out=%q", code, jout)
-	}
 }
 
 func TestTasksDefaultText(t *testing.T) {
@@ -146,20 +140,6 @@ func TestOutDefaultPlainTextAndExplicitJSON(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
-	}
-
-	// Explicit --json --out writes full JSON envelope.
-	jsonPath := filepath.Join(dir, "batch-explicit.json")
-	code, _, _ = runWithStreams(t, batchEnv, "run", "commands", "--json", "--out", jsonPath)
-	if code != ExitBusiness {
-		t.Fatalf("--json --out code=%d", code)
-	}
-	jraw, err := os.ReadFile(jsonPath)
-	if err != nil {
-		t.Fatalf("read json out: %v", err)
-	}
-	if !strings.HasPrefix(strings.TrimSpace(string(jraw)), "{") || !strings.Contains(string(jraw), `"evalTimeoutMs"`) {
-		t.Fatalf("expected raw JSON envelope with --json --out, got:\n%s", string(jraw))
 	}
 }
 

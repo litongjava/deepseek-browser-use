@@ -73,7 +73,7 @@ func TestReliabilityWireOptions(t *testing.T) {
 				io.WriteString(w, `{"ok":true,"data":{"ready":true}}`)
 			}))
 			defer server.Close()
-			args := append([]string{"--base-url", server.URL, "--no-record", "--no-auto-start", "--json"}, tc.args...)
+			args := append([]string{"--base-url", server.URL, "--no-record", "--no-auto-start"}, tc.args...)
 			if code := run(args); code != ExitOK {
 				t.Fatalf("exit %d", code)
 			}
