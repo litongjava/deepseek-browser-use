@@ -246,6 +246,107 @@ public class PlaywrightServiceTest {
   }
 
   /**
+   * 软件 WebGL(SwiftShader)默认按平台:Linux 开,其它平台关
+   *
+   * <p>
+   * 盯着两件事:启动参数必须同时出现在 Playwright 那条路({@link PlaywrightService#chromiumArgs})与
+   * CDP 那条路({@link PlaywrightService#cdpArgs});漏掉一条,换个浏览器或换个 profile 就又回到
+   * 「canvas.getContext(\"webgl\") 为 null、Turnstile 报 600010」的状态。Edge 也走 Chromium 参数。
+   */
+  @Test
+  public void softwareWebglFollowsPlatformAndBothLaunchPaths() {
+    boolean linux = PlaywrightService.isLinux();
+    try {
+      System.clearProperty(PlaywrightService.KEY_SOFTWARE_WEBGL);
+      System.clearProperty(ChromeBrowser.KEY_EXTRA_ARGS);
+      System.clearProperty(EdgeBrowser.KEY_EXTRA_ARGS);
+      List<String> launch = PlaywrightService.chromiumArgs(BrowserChoice.CHROME);
+      List<String> cdp = PlaywrightService.cdpArgs(true, BrowserChoice.CHROME);
+      for (String flag : PlaywrightService.SOFTWARE_WEBGL_ARGS) {
+        assertEquals("Linux 默认应带 " + flag + ",其他平台默认不带", linux, launch.contains(flag));
+        assertEquals("CDP 启动路径也要看同一个默认值: " + flag, linux, cdp.contains(flag));
+      }
+      assertEquals("Edge 同样走 Chromium 参数,默认值一致", linux,
+          PlaywrightService.cdpArgs(true, BrowserChoice.EDGE).containsAll(PlaywrightService.SOFTWARE_WEBGL_ARGS));
+    } finally {
+      System.clearProperty(PlaywrightService.KEY_SOFTWARE_WEBGL);
+      System.clearProperty(ChromeBrowser.KEY_EXTRA_ARGS);
+      System.clearProperty(EdgeBrowser.KEY_EXTRA_ARGS);
+    }
+  }
+
+  /** 两种取值都要能显式覆盖:非 Linux 上强制打开,Linux 上关掉 */
+  @Test
+  public void softwareWebglCanBeConfiguredBothWays() {
+    try {
+      System.clearProperty(ChromeBrowser.KEY_EXTRA_ARGS);
+      System.clearProperty(EdgeBrowser.KEY_EXTRA_ARGS);
+      System.setProperty(PlaywrightService.KEY_SOFTWARE_WEBGL, "false");
+      assertFalse("browser.chromium.softwareWebgl=false 时应关掉软件 WebGL",
+          PlaywrightService.chromiumArgs(BrowserChoice.CHROME)
+              .containsAll(PlaywrightService.SOFTWARE_WEBGL_ARGS));
+      assertFalse("CDP 那条路同样要关掉",
+          PlaywrightService.cdpArgs(false, BrowserChoice.CHROME)
+              .containsAll(PlaywrightService.SOFTWARE_WEBGL_ARGS));
+
+      System.setProperty(PlaywrightService.KEY_SOFTWARE_WEBGL, "true");
+      assertTrue("显式 true 时即使不在 Linux 上也要带 SwiftShader",
+          PlaywrightService.chromiumArgs(BrowserChoice.CHROME)
+              .containsAll(PlaywrightService.SOFTWARE_WEBGL_ARGS));
+      assertTrue("Edge 也一样",
+          PlaywrightService.cdpArgs(false, BrowserChoice.EDGE)
+              .containsAll(PlaywrightService.SOFTWARE_WEBGL_ARGS));
+      System.setProperty(PlaywrightService.KEY_SOFTWARE_WEBGL, " true ");
+      assertTrue("配置值两端有空格也要认",
+          PlaywrightService.chromiumArgs(BrowserChoice.CHROME)
+              .containsAll(PlaywrightService.SOFTWARE_WEBGL_ARGS));
+    } finally {
+      System.clearProperty(PlaywrightService.KEY_SOFTWARE_WEBGL);
+      System.clearProperty(ChromeBrowser.KEY_EXTRA_ARGS);
+      System.clearProperty(EdgeBrowser.KEY_EXTRA_ARGS);
+    }
+  }
+
+  /** 用户在 extraArgs 里自己指定 WebGL 参数时,不再追加默认值,也不重复 */
+  @Test
+  public void softwareWebglDefersToUserExtraArgs() {
+    try {
+      System.setProperty(PlaywrightService.KEY_SOFTWARE_WEBGL, "true");
+      System.setProperty(ChromeBrowser.KEY_EXTRA_ARGS, "--use-angle=gl");
+      List<String> chrome = PlaywrightService.chromiumArgs(BrowserChoice.CHROME);
+      assertFalse("用户指定了 --use-angle=gl,不能再塞 --use-angle=swiftshader",
+          chrome.contains("--use-angle=swiftshader"));
+      assertFalse("用户接管了 WebGL 配置,默认的 --enable-unsafe-swiftshader 也不加",
+          chrome.contains("--enable-unsafe-swiftshader"));
+      assertTrue("Edge 有自己的 extraArgs,不该被 Chrome 的配置牵连",
+          PlaywrightService.chromiumArgs(BrowserChoice.EDGE)
+              .containsAll(PlaywrightService.SOFTWARE_WEBGL_ARGS));
+
+      System.setProperty(EdgeBrowser.KEY_EXTRA_ARGS, "--enable-unsafe-swiftshader");
+      List<String> edge = PlaywrightService.cdpArgs(true, BrowserChoice.EDGE);
+      assertEquals("用户参数由调用方追加,这里只能出现一份", 1,
+          EdgeBrowser.extraArgs().stream().filter("--enable-unsafe-swiftshader"::equals).count());
+      assertFalse("用户给了同一个开关,不能再补一份", edge.contains("--enable-unsafe-swiftshader"));
+      assertFalse("同一个开关也意味着用户接管了 WebGL,不再补 --use-angle=swiftshader",
+          edge.contains("--use-angle=swiftshader"));
+    } finally {
+      System.clearProperty(PlaywrightService.KEY_SOFTWARE_WEBGL);
+      System.clearProperty(ChromeBrowser.KEY_EXTRA_ARGS);
+      System.clearProperty(EdgeBrowser.KEY_EXTRA_ARGS);
+    }
+  }
+
+  /** 两条启动路径必须共用 chromiumArgs(type):只修一条时另一条会继续没有 WebGL */
+  @Test
+  public void bothLaunchPathsUseTheSoftwareWebglArgs() throws Exception {
+    String text = stripComments(readServiceSource());
+    assertTrue("buildOptions(Playwright 持久化上下文)要按浏览器类型取参数",
+        text.contains("List<String> args = chromiumArgs(type);"));
+    assertTrue("cdpArgs(自拉进程 + CDP)也要按浏览器类型取参数",
+        text.contains("new ArrayList<>(chromiumArgs(type))"));
+  }
+
+  /**
    * 一个任务一个实例,但不是「一个任务一个 driver」:Playwright 全进程共用一个,浏览器与 profile
    * 也是全进程共用的(见 PlaywrightService.SharedBrowser)。所以 BrowserInstance 不该再持有
    * Playwright —— 一旦持有,close 时很容易顺手把它关掉,把其它任务的浏览器一起搞死。

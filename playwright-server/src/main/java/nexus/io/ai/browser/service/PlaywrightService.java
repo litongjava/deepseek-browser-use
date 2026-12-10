@@ -353,6 +353,28 @@ public class PlaywrightService {
    */
   public static final String KEY_SANDBOX = "browser.chromium.sandbox";
 
+  /**
+   * Whether Chromium-family launches get a software WebGL adapter (SwiftShader).
+   *
+   * <p>
+   * Defaults to {@code true} on Linux, {@code false} elsewhere. A headed Chrome on Linux without
+   * GPU access (containers, Xvfb/VNC) has no WebGL adapter: {@code canvas.getContext("webgl")}
+   * returns {@code null}, and Cloudflare Turnstile fails with error 600010 plus
+   * {@code No available adapters}, leaving its login button disabled. SwiftShader is a CPU
+   * renderer, so those pages get a working WebGL context without a GPU.
+   *
+   * <p>
+   * Explicit {@code true} / {@code false} overrides the platform default. When
+   * {@code browser.chrome.extraArgs} or {@code browser.edge.extraArgs} already contains
+   * {@code --use-angle}, {@code --use-gl} or {@code --enable-unsafe-swiftshader}, the user's
+   * choice wins and no defaults are added.
+   */
+  public static final String KEY_SOFTWARE_WEBGL = "browser.chromium.softwareWebgl";
+
+  /** Chromium flags that give a machine without GPU access a software WebGL adapter. */
+  static final List<String> SOFTWARE_WEBGL_ARGS = List.of("--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader");
+
   /** 用用户 profile 时,等 Chrome 把调试端口打出来的上限(毫秒) */
   private static final long CDP_LAUNCH_TIMEOUT_MS = 60_000;
 
@@ -1992,7 +2014,7 @@ public class PlaywrightService {
     BrowserViewport.Policy viewport = BrowserViewport.policy(headless);
 
     // 覆写/追加启动参数
-    List<String> args = chromiumArgs();
+    List<String> args = chromiumArgs(type);
     if (userProfile) {
       // 用户数据目录里可能有多个子 profile(Default / Profile 1 / ...),指定用哪一个
       args.addAll(ChromeBrowser.profileArgs());
@@ -2317,16 +2339,83 @@ public class PlaywrightService {
    * 只有把 {@code browser.chromium.sandbox=false}(或者跑在 Linux / Edge 上)时才会有。
    */
   static List<String> chromiumArgs() {
+    return chromiumArgs(BrowserChoice.AUTO);
+  }
+
+  /**
+   * Chromium-family launch arguments for a specific browser choice.
+   *
+   * <p>
+   * Both launch paths must go through this method: {@link #buildOptions} (Playwright's persistent
+   * context) and {@link #cdpArgs} (our own process + remote debugging port). Adding a flag to only
+   * one of them leaves the other path broken depending on which browser/profile is used.
+   */
+  static List<String> chromiumArgs(BrowserChoice type) {
     List<String> args = new ArrayList<>();
     // 不禁用 AutomationControlled：该启动参数会触发 Chromium 的不受支持标志提示。
     if (isLinux()) {
       // 容器里 /dev/shm 往往只有 64MB,不加这个 Chrome 会随机崩
       args.add("--disable-dev-shm-usage");
     }
+    args.addAll(softwareWebglArgs(type));
     if (Boolean.TRUE.equals(pendingFakeMedia.get())) {
       args.addAll(FAKE_MEDIA_ARGS);
     }
     return args;
+  }
+
+  /**
+   * Whether software WebGL (SwiftShader) is enabled for this launch.
+   *
+   * <p>
+   * {@code browser.chromium.softwareWebgl} wins when set; otherwise Linux defaults to on and other
+   * platforms to off. See {@link #KEY_SOFTWARE_WEBGL} for why Linux needs it.
+   */
+  static boolean softwareWebgl() {
+    String configured = ChromeBrowser.config(KEY_SOFTWARE_WEBGL);
+    if (configured != null) {
+      return Boolean.parseBoolean(configured.trim());
+    }
+    return isLinux();
+  }
+
+  /**
+   * Software WebGL flags for this launch, unless the caller already pinned a renderer.
+   *
+   * <p>
+   * {@code browser.chrome.extraArgs} / {@code browser.edge.extraArgs} are the escape hatch: when
+   * they contain {@code --use-angle}, {@code --use-gl} or {@code --enable-unsafe-swiftshader}, the
+   * user has already decided how WebGL should be provided. Adding our defaults would at best
+   * duplicate a flag and at worst conflict with it (Chromium keeps only one ANGLE backend), so we
+   * leave the whole decision to that configuration.
+   */
+  static List<String> softwareWebglArgs(BrowserChoice type) {
+    if (!softwareWebgl()) {
+      return List.of();
+    }
+    List<String> userArgs = type == null ? ChromeBrowser.extraArgs() : type.extraArgs();
+    if (hasWebglArg(userArgs)) {
+      log.info("extraArgs 已显式指定 WebGL/GL 启动参数，跳过默认的 SwiftShader({})",
+          String.join(" ", SOFTWARE_WEBGL_ARGS));
+      return List.of();
+    }
+    return SOFTWARE_WEBGL_ARGS;
+  }
+
+  /** True when the user already supplied an ANGLE/GL or SwiftShader flag themselves. */
+  static boolean hasWebglArg(List<String> args) {
+    for (String arg : args) {
+      if (arg == null) {
+        continue;
+      }
+      String flag = arg.trim().toLowerCase(java.util.Locale.ROOT);
+      if (flag.equals("--use-angle") || flag.startsWith("--use-angle=")
+          || flag.equals("--use-gl") || flag.startsWith("--use-gl=")
+          || flag.equals("--enable-unsafe-swiftshader") || flag.equals("--disable-unsafe-swiftshader")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -2396,7 +2485,7 @@ public class PlaywrightService {
    * @param type 这次拉起来的是哪个浏览器:只影响沙箱这一个开关
    */
   static List<String> cdpArgs(boolean headless, BrowserChoice type) {
-    List<String> args = new ArrayList<>(chromiumArgs());
+    List<String> args = new ArrayList<>(chromiumArgs(type));
     // 默认 0 = 让浏览器自己挑端口(空闲端口一定在 10000 以上),端口号从它的 stderr
     // ("DevTools listening on ws://...")里读。刻意不用 9222:那是别的工具的约定俗成端口,不是
     // Chrome 的默认值,跟着用只会互相抢(见 ChromeBrowser.KEY_CDP_PORT 的说明)。
