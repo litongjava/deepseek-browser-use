@@ -1,4 +1,4 @@
-# 坑与限制（85 条）
+# 坑与限制（86 条）
 
 > 本文是 [SKILL.md](../SKILL.md) 的分册，按需阅读。SKILL.md 开头的「症状 → 命令」表里提到的「第 N 条」就是本文的编号。
 
@@ -702,6 +702,17 @@
 83. **hash 路由别用 `wait_for_url` 通配符**：`*` 不跨 `/`，`**#/chat` 匹配不上 `page.html#/chat`。改用 `wait_for_function` 判断 `location.hash`。
 84. **Linux 有头 Chrome 报 `Missing X server or $DISPLAY`**：后端进程继承启动者的环境；从没有 `DISPLAY` 的终端执行 `dsb server restart` 或被普通命令自动拉起后，有头 `start` 会立即退出。确认无其他任务后用 `DISPLAY=:1 dsb server restart`（按实际显示号）重启，或明确需要时改用 `--headless`。
 85. **Windows 隔离桌面（非 `Default`）里拉起的有头浏览器用户看不到**：当智能体在沙盒/隔离桌面（如 `exebox-*`）中运行 `dsb server start` 或触发自动拉起时，后端与有头 Chrome 都会落在隔离桌面里，用户主屏幕看不到窗口，且非驻留命令退出时进程树还可能被作业对象回收。处置办法：先 `dsb server stop` 释放端口，请用户在自己的普通终端执行 `dsb server start`，智能体随后加 `--no-auto-start` 连接 `http://localhost:10049`；访问海外慢速站点（如海外银行）时，导航参数用 `timeoutMs`（不要传 `timeout`），`wait` 用 `seconds`，外层 `dsb` 同时给足 `--timeout`。
+86. **Cloudflare Turnstile 一直失败、登录按钮 disabled，控制台报 `[Cloudflare Turnstile] Error: 600010.` / `No available adapters.`：先查 WebGL，不是 UA 或 ``navigator.webdriver``。**
+
+    Xvfb / 容器 / 无 GPU 的 Linux 上，dsb 拉起的 Chrome 可能没有 WebGL 适配器：`document.createElement("canvas").getContext("webgl")` 返回 `null`，Turnstile 找不到可用渲染器，于是报 600010 并让登录按钮保持 disabled。``navigator.webdriver=false``、UA / plugins 正常都不能排除这一点。
+
+    新版 dsb 在 Linux 上默认给 Chromium / 本机 Chrome / Edge 加 `--use-angle=swiftshader` 与 `--enable-unsafe-swiftshader`（`browser.chromium.softwareWebgl`，Linux 默认 `true`，其他平台默认 `false`），用 CPU 渲染出 WebGL；Firefox 不加。升级后先 `dsb server restart` 让后端用上新 jar，再重新 `start` 浏览器。
+
+    需要关闭或自己接管时：
+    - 配 `browser.chromium.softwareWebgl=false`；
+    - 或在 `browser.chrome.extraArgs` / `browser.edge.extraArgs` 里显式写 `--use-angle`、`--use-gl`、`--enable-unsafe-swiftshader` —— 只要出现其中任意一个，dsb 就不再追加默认值，避免重复或互相冲突。
+
+    验证：`dsb js 'document.createElement("canvas").getContext("webgl") !== null'` 应为 `true`；同时查看 Chrome 进程命令行里有没有这两个参数。
 
 ## 截图与重试补充（2026-10-05）
 

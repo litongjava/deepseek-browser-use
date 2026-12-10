@@ -261,6 +261,7 @@ node scripts/package/build-release.mjs --platform=all
 | [命令可靠性](.agents/skills/deepseek-browser-use/references/command-reliability.md) | 超时、取消、定位、断言与回读 |
 | [截图与测试取证](.agents/skills/deepseek-browser-use/references/testing-evidence.md) | 截图失败处理与证据要求 |
 | [桌面 WebView 验收记录](docs/dsb-desktop-testing-results-2026-10-22.md) | CDP 接入能力、实际验证与边界 |
+| [Linux 软件 WebGL 与 Turnstile](docs/chromium-software-webgl.md) | 无 GPU 环境下的默认 SwiftShader、配置与验证 |
 | [票务结果解析与校验](docs/ticket-results.md) | 日期、席别、金额与来源检查 |
 | [站点配方](recipes/README.md) | 可复用 JSON 命令序列 |
 | [技能编写约定](docs/SKILL-CONVENTIONS.md) | 专题技能的维护规范 |

@@ -124,3 +124,13 @@ dsb --port 10050 server wipe-profile --yes
 ### 默认 profile 按服务端口隔离
 
 CLI 启动的服务：默认端口 10049 保留 `.dsb-backend/profile`，其他端口使用 `.dsb-backend/profile-<port>`。直接启动 Java 的 Chrome CDP 默认目录为 `shared-default`（默认端口）或 `shared-<port>`，Edge 为 `edge` 或 `edge-<port>`。显式配置目录优先；同一服务的任务共享登录态，重启同一端口复用原目录。
+
+### Linux 无 GPU 时的软件 WebGL（默认开启）
+
+Linux 上 Chromium / 本机 Chrome / Edge 默认带 `--use-angle=swiftshader` 与 `--enable-unsafe-swiftshader`（配置项 `browser.chromium.softwareWebgl`，Linux 默认 `true`，其他平台默认 `false`）。原因：容器、Xvfb/VNC 等没有 GPU 的环境里 Chrome 可能拿不到 WebGL，`canvas.getContext("webgl")` 返回 `null`，Cloudflare Turnstile 会报 600010 / `No available adapters` 并让登录按钮保持 disabled。SwiftShader 用 CPU 渲染 WebGL；Firefox 不受影响。
+
+- 关掉：`browser.chromium.softwareWebgl=false`。
+- 自己接管：在 `browser.chrome.extraArgs` / `browser.edge.extraArgs` 里写 `--use-angle`、`--use-gl` 或 `--enable-unsafe-swiftshader`，dsb 就不再追加默认值。
+- Playwright 持久化上下文与本机 Chrome/Edge 的 CDP 两条启动路径都读同一份参数，换浏览器不用分别配。
+
+完整故障记录与验证方法见仓库 `docs/chromium-software-webgl.md`。
