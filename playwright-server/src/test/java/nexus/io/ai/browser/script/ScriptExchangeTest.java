@@ -6,6 +6,25 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ScriptExchangeTest {
+  @Test(timeout=10000) public void foreignPumpDefersToOwnerWithoutRepeatingStep() {
+    ScriptExchange exchange=new ScriptExchange(); Thread owner=Thread.currentThread();
+    java.util.List<String> calls=new java.util.ArrayList<>();
+    JSONObject input=ScriptSchema.input(JSONObject.of("code","let count=0; page.on('console',()=>count++); await page.title(); return count"));
+    JSONObject result=exchange.run(input,request -> {
+      String method=request.getString("method"); calls.add(method);
+      if (method.equals("page.on")) {
+        Thread pump=new Thread(()->exchange.event(false,()->{
+          assertSame(owner,Thread.currentThread());
+          exchange.callback(JSONObject.of("id","event1","listener",true,"value","console"));
+        },()->fail("event discarded")));
+        pump.start();
+        try { pump.join(); } catch (InterruptedException e) { throw new AssertionError(e); }
+      }
+      return JSONObject.of("ok",true);
+    });
+    assertEquals(result.toString(),1,result.getIntValue("result"));
+    assertEquals(java.util.List.of("page.on","page.title"),calls);
+  }
   @Test(timeout=10000) public void routeCallbackRetainsClosureAndReturnsDecisionToBlockedAction() {
     ScriptExchange exchange=new ScriptExchange();
     JSONObject input=JSONObject.of("schema",new JSONArray(),"types",new JSONObject(),"code","""

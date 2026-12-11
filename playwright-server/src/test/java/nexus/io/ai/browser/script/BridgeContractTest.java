@@ -27,4 +27,10 @@ public class BridgeContractTest {
     assertEquals("secret-value",ScriptDiagnostic.summary("page.fill",args,false,false).getString("value"));
     assertFalse(ScriptDiagnostic.summary("page.fill",args,true,false).toJSONString().contains("#login"));
   }
+  @Test public void stateRedactsCredentialUrlsInTabsAndText() {
+    String s="https://user:private@localhost/p?ok=1&%74oken=private";
+    JSONObject state=ScriptDiagnostic.state(JSONObject.of("tabs",JSONArray.of(JSONObject.of("url",s)),"text",s));
+    assertFalse(state.toJSONString(),state.toJSONString().contains("private"));
+    assertTrue(state.getString("text").contains("ok=1"));
+  }
 }

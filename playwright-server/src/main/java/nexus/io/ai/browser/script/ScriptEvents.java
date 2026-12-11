@@ -12,17 +12,19 @@ public final class ScriptEvents implements AutoCloseable {
   private final ScriptExchange exchange;
   private final PlaywrightCall bridge;
   private final Set<Page> dialogPages;
-  public ScriptEvents(ScriptExchange exchange,PlaywrightCall bridge,Set<Page> dialogPages) {
-    this.exchange=exchange; this.bridge=bridge; this.dialogPages=dialogPages;
+  private final BooleanSupplier ownsThread;
+  public ScriptEvents(ScriptExchange exchange,PlaywrightCall bridge,Set<Page> dialogPages,BooleanSupplier ownsThread) {
+    this.exchange=exchange; this.bridge=bridge; this.dialogPages=dialogPages; this.ownsThread=ownsThread;
   }
   public void change(Page page,String op,String event,String key) {
     if (op.equals("off") || op.equals("unroute")) { remove(key); return; }
     boolean once=op.equals("once");
-    Consumer<Object> send=value -> {
+    Consumer<Object> send=value -> exchange.event(ownsThread.getAsBoolean(),() -> {
+      if (!subscriptions.containsKey(key)) { discard(value); return; }
       if (once) { remove(key); }
       try { exchange.callback(JSONObject.of("id",key,"listener",true,"value",bridge.ref(value))); }
       finally { bridge.finishCallback(value); }
-    };
+    }, () -> discard(value));
     Runnable remove=op.equals("route") ? listen(c -> page.route(event,c), c -> page.unroute(event,c),(Route r) -> send.accept(r)) : switch(event) {
       case "console" -> listen(page::onConsoleMessage,page::offConsoleMessage,send);
       case "request" -> listen(page::onRequest,page::offRequest,send);
@@ -36,6 +38,10 @@ public final class ScriptEvents implements AutoCloseable {
   }
   private static <T> Runnable listen(Consumer<Consumer<T>> on,Consumer<Consumer<T>> off,Consumer<? super T> send) {
     Consumer<T> listener=send::accept; on.accept(listener); return () -> off.accept(listener);
+  }
+  private static void discard(Object value) {
+    if (value instanceof Route route) { route.abort(); }
+    else if (value instanceof Dialog dialog) { dialog.dismiss(); }
   }
   private void remove(String key) {
     Subscription s=subscriptions.remove(key);

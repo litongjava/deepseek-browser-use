@@ -45,3 +45,12 @@ func TestHealthTextOnThinClient(t *testing.T) {
 	code, err := dispatch(c, a, out)
 	if code != ExitOK || err != nil || !strings.Contains(text.String(), "health OK") || !strings.Contains(text.String(), "commit=dcced44") { t.Fatalf("%d %v: %s", code, err, text.String()) }
 }
+
+func TestScriptFailureIsTextNotEnvelope(t *testing.T) {
+	data, err := DecodeJSON(`{"errorCode":"MISSING","failedStep":{"step":2,"method":"page.click"},"steps":[{"step":1,"method":"page.goto","params":{"url":"about:blank"},"ok":true,"ms":19}],"state":{"url":"about:blank","title":"Fixture","text":"Counter"},"execution":{"workerRunning":false}}`)
+	if err != nil { t.Fatal(err) }
+	var w strings.Builder
+	printScriptError(&w, "button missing\ninternal stack", data, false)
+	want := "error MISSING at step 2 page.click: button missing\n1 page.goto url=about:blank ok 19ms\nstate url=about:blank title=\"Fixture\" tabs=0\nCounter\n"
+	if w.String() != want { t.Fatalf("output %q, want %q", w.String(), want) }
+}

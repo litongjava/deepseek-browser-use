@@ -31,6 +31,7 @@ final class ScriptSession {
   private ScriptNetwork network;
   private PlaywrightCall playwright;
   private ScriptEvents events;
+  private BrowserInstance binding;
   private boolean privateState;
 
   synchronized void reserve() {
@@ -67,7 +68,7 @@ final class ScriptSession {
       CommandControl.checkpoint("script-state");
       RespBodyVo state = commands.executeScriptStep(this,id,"get_browser_state",JSONObject.of("includeElements",false,"highlight",false,"screenshot",false));
       if (state.isOk() && state.getData() instanceof Kv s) {
-        data.set("state", Kv.by("tabs",s.get("tabs")).set("text",s.get("text")).set("url",s.get("url")).set("title",s.get("title")));
+        data.set("state", ScriptDiagnostic.state(Kv.by("tabs",s.get("tabs")).set("text",s.get("text")).set("url",s.get("url")).set("title",s.get("title"))));
       }
     }
     response.setData(data);
@@ -106,10 +107,7 @@ final class ScriptSession {
         if (instance == null) { throw new IllegalStateException("No page for this task; start or attach first"); }
         if (method.equals("page.close") && instance.externalBrowser!=null) { throw new IllegalArgumentException("Cannot close an externally owned page; detach the task instead"); }
         CommandControl.dispatch();
-        if (playwright==null) {
-          playwright=new PlaywrightCall(() -> browser.getInstance(id).page,p -> browser.getInstance(id).pages.contains(p),id);
-          events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages);
-        }
+        bind(instance);
         target=playwright.receiver(method.split("\\.",2)[0],args.getIntValue("id"));
         privateValue=ScriptDiagnostic.privateInput(method,target,args.getJSONArray("args"));
         privateState |= privateValue;
@@ -120,13 +118,10 @@ final class ScriptSession {
         } else { reply.put("value", playwright.execute(method,args)); }
         CommandControl.actionCompleted();
       } else if ("network".equals(kind)) {
+        BrowserInstance instance = browser.getInstance(id);
+        if (instance == null) { throw new IllegalStateException("No page for this task"); }
+        bind(instance);
         if (network == null) {
-          BrowserInstance instance = browser.getInstance(id);
-          if (instance == null) { throw new IllegalStateException("No page for this task"); }
-          if (playwright==null) {
-            playwright=new PlaywrightCall(() -> browser.getInstance(id).page,p -> browser.getInstance(id).pages.contains(p),id);
-            events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages);
-          }
           network = new ScriptNetwork(() -> instance.page, playwright, () -> browser.ensureRequestRecorder(instance),
               r -> PlaywrightService.recordResponse(instance,r).request.getStr("requestId"), this::responseBody);
         }
@@ -147,6 +142,15 @@ final class ScriptSession {
     if (!reply.getBooleanValue("ok")) { done.set("code",reply.get("code")); }
     steps.set(number-1,done); active = parent;
     return reply;
+  }
+
+  private void bind(BrowserInstance instance) {
+    if (binding==instance) { return; }
+    if (binding!=null) { throw new IllegalStateException("Task was replaced; start a new script for the new browser"); }
+    binding=instance;
+    playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,id);
+    CommandControl owner=CommandControl.current();
+    events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages,()->CommandControl.current()==owner);
   }
 
   private String responseBody(String requestId) {

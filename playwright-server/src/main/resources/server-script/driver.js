@@ -20,7 +20,7 @@ try {
   bridge('complete', encode({ok: true, result: result ?? null}));
 } catch (error) {
   const frames=String(error?.stack || '').split('\n');
-  const frame=frames.find(s=>/at .*?(?:<anonymous>|anonymous|AsyncFunction)/.test(s));
+  const frame=frames.find(s=>/^\s*at .*<input>:\d+/.test(s));
   bridge('complete', encode({ok: false, code: String(error?.code || 'SCRIPT_ERROR'),
     message: String(error?.message ?? error).slice(0, 600), frame: frame?.trim().slice(0,160), step: Number(error?.step) || 0}));
 }

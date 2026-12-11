@@ -4,9 +4,35 @@ import com.alibaba.fastjson2.*;
 import com.microsoft.playwright.*;
 import nexus.io.ai.browser.util.CredentialRedactor;
 import java.util.*;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 public final class ScriptDiagnostic {
   private static final String MASK="[redacted]";
+  private static final Pattern QUERY=Pattern.compile("([?&#])([^\\s=&#?]+)=([^&#\\s]*)");
+  private static final Pattern USER_INFO=Pattern.compile("(https?://)[^/@\\s]+@",Pattern.CASE_INSENSITIVE);
+  public static String scrubText(String text) {
+    if (text==null) { return null; }
+    String clean=USER_INFO.matcher(text).replaceAll("$1"+MASK+"@");
+    Matcher pairs=QUERY.matcher(clean);
+    return pairs.replaceAll(m -> {
+      String key=m.group(2);
+      try { key=URLDecoder.decode(key,StandardCharsets.UTF_8); } catch (IllegalArgumentException malformed) { /* Keep original key. */ }
+      return Matcher.quoteReplacement(CredentialRedactor.secretKey(key)?m.group(1)+m.group(2)+"="+MASK:m.group());
+    });
+  }
+  private static Object scrub(Object value) {
+    if (value instanceof String s) { return scrubText(s); }
+    if (value instanceof JSONObject o) { o.replaceAll((k,v)->scrub(v)); }
+    if (value instanceof JSONArray a) { a.replaceAll(ScriptDiagnostic::scrub); }
+    return value;
+  }
+  public static JSONObject state(Object snapshot) {
+    JSONObject copy=JSONObject.parseObject(JSON.toJSONString(snapshot));
+    CredentialRedactor.redactNode(copy,MASK); scrub(copy); return copy;
+  }
   private static final String PASSWORD="e => { const c=e.control || e; return c.type === 'password' || !!c.getAttribute('autocomplete')?.includes('password'); }";
   public static boolean privateInput(String method,Object target,JSONArray args) {
     if (!(method.endsWith(".fill") || method.endsWith(".type") || method.endsWith(".pressSequentially"))) { return false; }
@@ -40,6 +66,7 @@ public final class ScriptDiagnostic {
       for (String key:List.of("value","text","cookies","credentials")) { if (copy.containsKey(key)) { copy.put(key,MASK); } }
     }
     CredentialRedactor.redactNode(copy,MASK);
+    scrub(copy);
     copy.replaceAll((key,value) -> {
       String text=value instanceof String s?s:JSON.toJSONString(value);
       return text.length()>240?text.substring(0,240)+"…":value;
@@ -52,7 +79,8 @@ public final class ScriptDiagnostic {
       line=line.strip();
       if (line.isEmpty() || line.equals("Error {")) { continue; }
       if (line.startsWith("message='")) { line=line.substring(9); }
-      return CredentialRedactor.redactBody(line.substring(0,Math.min(400,line.length())));
+      line=scrubText(CredentialRedactor.redactBody(line));
+      return line.substring(0,Math.min(400,line.length()));
     }
     return "Script failed";
   }

@@ -13,6 +13,17 @@ public final class ScriptExchange {
   private Call active;
   private volatile boolean closed;
   private Function<JSONObject,JSONObject> dispatch;
+  private record Event(Runnable deliver,Runnable discard) {}
+  private final LinkedBlockingQueue<Event> pending=new LinkedBlockingQueue<>(256);
+
+  /** Another shared-driver task can pump an event. Never run guest code on that task's stack. */
+  void event(boolean ownsThread,Runnable deliver,Runnable discard) {
+    if (ownsThread && !closed && active!=null && active.request!=null) { deliver.run(); return; }
+    synchronized (pending) {
+      if (!closed && pending.offer(new Event(deliver,discard))) { return; }
+    }
+    discard.run();
+  }
 
   private JSONObject fromGuest(JSONObject request) {
     if (closed) { throw new IllegalStateException("Script closed"); }
@@ -36,7 +47,7 @@ public final class ScriptExchange {
       active.reply.complete(value);
       active=take();
     }
-    if (!"callback".equals(active.request.getString("kind"))) { throw new IllegalStateException("Expected a route decision"); }
+    if (active.request==null || !"callback".equals(active.request.getString("kind"))) { throw new IllegalStateException("Callback ended before completion"); }
     return active.request.getJSONObject("params");
   }
 
@@ -53,18 +64,23 @@ public final class ScriptExchange {
       for (;;) {
         active = take();
         if (active.request == null) { return active.reply.join(); }
-        JSONObject value = execute.apply(active.request);
+        JSONObject request=active.request;
+        Event event;
+        while ((event=pending.poll())!=null) { event.deliver.run(); }
+        JSONObject value = execute.apply(request);
+        if (active.request == null) { return active.reply.join(); }
         active.reply.complete(value);
         active = null;
       }
     } finally {
-      closed = true;
+      synchronized (pending) { closed = true; }
       guest.interrupt();
       boolean interrupted = Thread.interrupted();
       while (guest.isAlive()) {
         try { guest.join(); } catch (InterruptedException e) { interrupted = true; }
       }
       if (interrupted) { Thread.currentThread().interrupt(); }
+      Event event; while ((event=pending.poll())!=null) { event.discard.run(); }
     }
   }
 }
