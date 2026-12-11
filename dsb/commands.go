@@ -233,8 +233,8 @@ func cmdShutdown(client CommandAPI, args *Args, out *Printer) (int, error) {
 	return verdict(response), nil
 }
 
-// cmdRun 执行一条命令。
-func cmdRun(client CommandAPI, args *Args, out *Printer) (int, error) {
+// translateRun parses an old invocation without constructing a client or sending a request.
+func translateRun(args *Args, out *Printer) (int, error) {
 	stdinSources := 0
 	for _, source := range []*string{args.Params, args.Expect, args.Readback, args.Precondition} {
 		if source != nil && *source == "-" {
@@ -318,7 +318,6 @@ func cmdRun(client CommandAPI, args *Args, out *Printer) (int, error) {
 	}
 	// 常见别名容错: press_key -> send_keys(key 与 keys 二选一,统一成 keys 后再发,
 	// 并把 key 从参数里摘掉,避免服务端回 unknownParams:["key"] 的噪音)
-	label := method
 	if method == "press_key" {
 		method = "send_keys"
 		if val, ok := params.Get("key"); ok {
@@ -337,36 +336,10 @@ func cmdRun(client CommandAPI, args *Args, out *Printer) (int, error) {
 			params.Delete("script")
 		}
 	}
-	response, err := client.Command(method, params, nil, 0, "")
-	if err != nil {
-		return 0, err
-	}
-	hasPayload := false
-	var payload Value
-	if args.Index != nil {
-		picked, pickErr := pickIndex(response.Envelope, *args.Index, true)
-		if pickErr != nil {
-			return 0, pickErr
-		}
-		payload = picked
-		hasPayload = true
-	}
-	value := response.Envelope
-	if hasPayload {
-		value = payload
-	}
-	handled, err := emitSideOutput(out, args, value)
-	if err != nil {
-		return 0, err
-	}
-	if !handled {
-		out.Response(response, label, false, 0, hasPayload, payload)
-	}
-	return verdict(response), nil
+	return methodHint(args,out,method,params)
 }
 
-// cmdBatch 批量执行命令(数组 JSON,默认读标准输入)。
-func cmdBatch(client CommandAPI, args *Args, out *Printer) (int, error) {
+func translateBatch(args *Args, out *Printer) (int, error) {
 	text, err := readBatchSource(args.File)
 	if err != nil {
 		return 0, err
@@ -380,27 +353,10 @@ func cmdBatch(client CommandAPI, args *Args, out *Printer) (int, error) {
 		return 0, usageErrorf("批量命令必须是数组,例如 [{\"get_title\":{}},{\"get_url\":{}}]" +
 			"(也接受 {\"commands\":[…]},或整个请求体 {\"method\":\"commands\",\"params\":{…}})")
 	}
-	maxDuration := 0
-	if args.MaxDurationMs != nil {
-		maxDuration = *args.MaxDurationMs
-	}
-	response, err := client.Batch(commands, !args.KeepGoing, args.StopExpect, args.AsyncMode,
-		maxDuration, 0, nil)
-	if err != nil {
-		return 0, err
-	}
-	if args.AsyncMode {
-		if !response.Ok() || !args.Wait {
-			return emitCommandResult(response, args, out, "commands(async)")
-		}
-		jobID := objStr(response.Data(), "jobId")
-		if jobID == "" {
-			out.Warn("服务端没有返回 jobId,无法等待")
-			return ExitBusiness, nil
-		}
-		return waitAndReport(client, args, out, jobID, pollValue(args), waitTimeoutValue(args))
-	}
-	return emitCommandResult(response, args, out, "commands")
+	call := "results.push(await browserUse.run(method,params))"
+	if args.KeepGoing { call = "try {"+call+"} catch(e) {results.push({ok:false,message:e.message})}" }
+	code := "const results=[]; for(const step of "+EncodeJSON(commands,encCompact)+") {const [method,params]=Object.entries(step)[0]; "+call+"} return results"
+	return sourceHint(args,out,code)
 }
 
 // waitAndReport 轮询异步任务并汇报进度(每步一行,方便盯长批次)。
@@ -472,6 +428,7 @@ func cmdJob(client CommandAPI, args *Args, out *Printer) (int, error) {
 
 // cmdUpload 把文件送到服务端暂存区。
 func cmdUpload(client CommandAPI, args *Args, out *Printer) (int, error) {
+	if args.ListUploads || args.Delete != nil { return cmdUploads(client,args,out) }
 	path := derefOr(args.File, "")
 	filename := derefOr(args.Filename, "")
 	response, err := client.Upload(path, filename)
@@ -965,11 +922,8 @@ func waitTimeoutValue(args *Args) float64 {
 func cmdControl(client CommandAPI, args *Args, out *Printer) (int, error) {
 	method := "get_diagnostics"
 	params := NewObj()
-	if args.Command == "cancel" {
+	if args.CommandID != nil {
 		method = "cancel_command"
-		if args.CommandID == nil {
-			return 0, usageErrorf("cancel requires COMMAND_ID from diagnose")
-		}
 		params.Set("commandId", *args.CommandID)
 	}
 	response, err := client.Command(method, params, nil, 0, method)

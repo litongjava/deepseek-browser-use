@@ -26,6 +26,7 @@ public final class CommandControl {
   private volatile Boolean actionExecuted = false;
   private int pending;
   private boolean callerDone;
+  volatile ScriptSession script;
 
   private CommandControl(Long taskId, String method) {
     this.taskId = taskId;
@@ -42,6 +43,8 @@ public final class CommandControl {
   }
 
   static CommandControl current() { return CURRENT.get(); }
+  boolean isScriptCommand() { return "run_script".equals(method); }
+  boolean owns(Long id, ScriptSession session) { return id != null && id.equals(taskId) && script == session; }
   static void bind(CommandControl control) {
     if (control == null) { CURRENT.remove(); } else { CURRENT.set(control); }
   }

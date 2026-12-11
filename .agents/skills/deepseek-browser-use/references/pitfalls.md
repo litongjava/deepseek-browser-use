@@ -360,7 +360,7 @@
     - 服务端日志（`logs/server/server-<端口>.out.log`）里有 `Downloading …` / `Removing unused browser …`；
     - 什么都没下、`launching` 也是 `null`，才去看端口与进程。
 
-    只想「预热一次」的话，先跑一遍 `dsb selftest --browser chrome` 把这一步摆在明面上。
+    只想「预热一次」的话，在自己的测试任务上用 `dsb -e 'return await page.title()'` 验证浏览器已就绪。
 
 59. **服务起不来时，先分清是「JDK 跑不起来」还是「版本太低」—— 两者的日志长得完全不一样，而脚本从前的提示都不沾边。**
     实测两次都是环境问题、却都被引到「端口没被覆盖」上：
@@ -429,18 +429,9 @@
     现在**失败响应照常按路径投影**；只有路径确实不存在（例如单条命令根本没有 `data.results`）才退回整封，
     并在 stderr 说明是退回去了，免得调用方以为投影生效了。业务退出码不变。
 
-63. **`--params` / `batch` 现在认「整个请求体」。**
-    手边常常已经有一份完整请求体（留档文件、文档示例、别人贴过来的裸 HTTP 请求体），原样存成文件喂进去最自然：
-    `{"id":1001,"method":"request_human_input","params":{…}}`。以前会把 `id`/`method` 当命令参数一起发下去，
-    真正的参数一个都没传，报回来的却是 `缺少参数 prompt` —— 完全指不到原因。现在按 `method` 字段识别，
-    只取 `params` 那一层。`batch` 同样认三种写法：纯数组、`{"commands":[…]}`、整个请求体。
+63. **完整请求体不是方法参数。** 通过 `--arg-file req=request.json` 加载后，先核对绑定的任务和方法，再传 `browserUse.args.req.params`。不要为了排查输出而重放已有副作用的请求。
 
-64. **`js` 缺一个「伪故障重发」开关。**
-    `execute_js` 是只读场景的主力，却最容易撞上 Playwright 事件泵投递的伪故障
-    （`Object doesn't exist: response@…`，见第 47 条）。服务端早就支持 `retryOnSpurious`，但客户端没有开关，
-    调用方只能自己手拼 `{"body":…,"retryOnSpurious":true}` 走 `--params` —— 等于把「用 dsb 少踩坑」
-    这件事又还回去了。现在有 `js '@脚本.js' --retry-on-spurious`。
-    **只给只读脚本加**：会点按钮、提交表单的脚本重发等于再执行一次。
+64. **事件分发异常不是未执行的证明。** 脚本不会因此重放动作。遇到 `Object doesn't exist: response@…`（见第 47 条），先只读核对当前业务状态。
 
 65. **`send_keys` 只认键名，于是「往输入框里打一段文本」变成了没有一条命令顺手。**
     实测要在一个搜索框里输一个四位代码，`send_keys keys:"CRCL"` 直接得到 Playwright 的
@@ -475,8 +466,7 @@
     实测在重度 SPA 的图表页上，**同一个** `click_element_by_selector` 一会儿成功、一会儿报
     `[SPURIOUS_DISPATCH]`，页面完全正常。老策略把动作类一律排除在重发之外（怕重复提交，这个担心是对的），
     但调用方在只读诊断确认「上次没生效」之后，仍然没有任何办法让服务端替它吃掉噪声，只能绕道去按坐标点。
-    现在多了一条**按调用点声明**的口子：任何命令都可以带 `retryOnSpurious: true`
-    （客户端 `dsb run … --retry-on-spurious`、`dsb js … --retry-on-spurious`），服务端才会重发。
+    脚本不自动重发。先用只读调用判断上一次动作是否生效。
     **动作类默认仍然一次都不重发** —— 这条界线交给最清楚语义的调用方，服务端不替它猜。
 
     建议的三步处置：① 先用只读命令确认上次到底生效没有；② 确认没生效 → 带开关重发；
@@ -676,7 +666,7 @@
     
     处置办法：
     - 熔断仅针对截图机制，底层的 DOM 操作、导航、页面状态读取与 JS 执行完全不受影响；
-    - 遇到视频流页面，一律走 `dsb state --text-only` 读取纯文本，或用 `dsb js` 直接抓取 DOM；
+    - 遇到视频流页面，读取 `browserUse.getBrowserState()` 的文本，或用 `page.evaluate` 读取 DOM；
     - 不需要画面时忽略熔断提示，切忌将截图超时误判为页面宕机或导航失败。
 
 80. **现代 SPA 的虚拟列表（如抖音评论区）仅修改 `scrollTop` 不会渲染新数据：必须派发 `scroll` 事件。**
@@ -696,7 +686,7 @@
     处置办法：
     1. 聚焦输入框：`editor.focus()`；
     2. 底层插入文本：`document.execCommand('insertText', false, text)`；
-    3. 派发回车按键：`dsb run send_keys -p keys=Enter`（或使用新支持的别名 `press_key -p key=Enter`）。
+    3. 派发回车按键：`dsb -e 'await page.keyboard.press("Enter")'`。
 
 82. **有窗口时点击回执 `ok` 但页面没反应**：浏览器原生弹窗（如密码泄露提醒）或窗口遮挡会吞掉 `native`/`mouse` 点击，DOM 里看不到。先 `bring_to_front`；仍无效就截整个桌面找原生弹窗，必要时临时用 `mode: "js"` 验证。
 83. **hash 路由别用 `wait_for_url` 通配符**：`*` 不跨 `/`，`**#/chat` 匹配不上 `page.html#/chat`。改用 `wait_for_function` 判断 `location.hash`。
@@ -712,7 +702,7 @@
     - 配 `browser.chromium.softwareWebgl=false`；
     - 或在 `browser.chrome.extraArgs` / `browser.edge.extraArgs` 里显式写 `--use-angle`、`--use-gl`、`--enable-unsafe-swiftshader` —— 只要出现其中任意一个，dsb 就不再追加默认值，避免重复或互相冲突。
 
-    验证：`dsb js 'document.createElement("canvas").getContext("webgl") !== null'` 应为 `true`；同时查看 Chrome 进程命令行里有没有这两个参数。
+    验证：`dsb -e 'return await page.evaluate(() => document.createElement("canvas").getContext("webgl") !== null)'` 应为 `true`；同时查看 Chrome 进程命令行里有没有这两个参数。
 
 ## 截图与重试补充（2026-10-05）
 

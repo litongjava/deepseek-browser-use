@@ -14,7 +14,7 @@
 `commandTimeoutMs` 不含 HTTP 传输和已有任务互斥锁的获取时间。已由另一命令占用的任务会直接返回 `started:false`；兼容路径上的锁等待最多 5 秒。服务端默认上限由 `browser.command.timeoutMs`、`browser.command.hardTimeoutMs` 配置决定。CLI 的 HTTP 上限应留出额外余量。
 
 ```powershell
-dsb --id 1001 run wait_for_text -p text=已保存 -p timeoutMs=1500 --command-timeout-ms 3000
+dsb --id 1001 -e 'await browserUse.waitForText({text:"已保存",timeoutMs:1500,commandTimeoutMs:3000})'
 dsb --id 1001 diagnose --out command.json
 ```
 
@@ -24,7 +24,7 @@ dsb --id 1001 diagnose --out command.json
 
 ```powershell
 $diagnostic = Get-Content command.json -Raw -Encoding UTF8 | ConvertFrom-Json
-dsb --id 1001 cancel $diagnostic.data.active.commandId
+dsb --id 1001 diagnose --cancel $diagnostic.data.active.commandId
 dsb --id 1001 diagnose
 ```
 
@@ -69,9 +69,9 @@ dsb --id 1001 diagnose
 ```
 
 ```powershell
-dsb --id 1001 run click_element_by_role --params '@save.json' --compact
+dsb --id 1001 -e 'await browserUse.clickElementByRole(browserUse.args.target)' --arg-file target=save.json --summary
 # 也可把 expect 对象与只读 JS 分别放进文件
-dsb --id 1001 run click_element_by_role -p role=button -p name=保存 -p 'scope=[role=dialog]' --expect '@expect.json' --readback '@readback.js'
+dsb --id 1001 -e 'await browserUse.clickElementByRole({role:"button",name:"保存",scope:"[role=dialog]",...browserUse.args})' --arg-file expect=expect.json --arg-file readback=readback.js
 ```
 
 只使用其中一种调用方式，不要把两行当作连续执行的步骤。
@@ -89,9 +89,9 @@ dsb --id 1001 run click_element_by_role -p role=button -p name=保存 -p 'scope=
 `get_browser_state` 的可用快照返回 `snapshotVersion`。版本号属于当前任务实例的生命周期，任务重新创建后必须重新取快照。按索引执行时带上该值：
 
 ```powershell
-dsb --id 1001 state --out state.json
+dsb --id 1001 -e 'return await browserUse.getBrowserState()' --out state.json
 $snapshot = Get-Content state.json -Raw -Encoding UTF8 | ConvertFrom-Json
-dsb --id 1001 run click_element_by_index -p index=12 -p "snapshotVersion=$($snapshot.data.snapshotVersion)"
+dsb --id 1001 -e 'await browserUse.clickElementByIndex(browserUse.args)' --arg index=12 --arg "snapshotVersion=$($snapshot.data.snapshotVersion)"
 ```
 
 示例索引必须替换为刚读取的目标索引。新版快照已生成或旧快照已失效时，返回 `STALE_SNAPSHOT`、`actionExecuted:false`，要求重新读页。版本检查与既有 DOM 校验配合使用；版本号本身不表示任意动态 DOM 变化都已被检测。
@@ -115,7 +115,7 @@ dsb --id 1001 run click_element_by_index -p index=12 -p "snapshotVersion=$($snap
 ```
 
 ```powershell
-dsb --id 1001 run upload_file --params '@upload.json'
+dsb --id 1001 -e 'await browserUse.uploadFile(browserUse.args.upload)' --arg-file upload=upload.json
 ```
 
 `trigger` 必须只匹配一个元素，可传 `frame`；`path` 是服务器文件路径，也支持上传暂存区相对名称。触发器模式使用 `path`，不与 `index`、`selector`、`contentBase64` 混用；它不提供选择器模式的大文件 CDP 兜底。
@@ -135,13 +135,13 @@ dsb --id 1001 run upload_file --params '@upload.json'
 
 ## stdin、简洁输出和凭据留档
 
-`--params -`、`--expect -`、`--readback -`、`js -`、`batch -` 支持 UTF-8 stdin，容忍开头 BOM。一次 `run` 只能有一个 stdin 来源，其余放文件；Windows PowerShell 应设置管道编码：
+`dsb script -` 从标准输入读取 UTF-8 脚本，容忍开头 BOM；其他数据可用 `--arg-file` 传入。Windows PowerShell 应设置管道编码：
 
 ```powershell
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 @'
-{"body":"({message:'中文',ready:true})"}
-'@ | dsb --id 1001 run execute_js --params - --compact
+return {message:"中文",ready:true};
+'@ | dsb --id 1001 script - --summary
 ```
 
 compact 摘要保留结构化 `result`、`expectResult`、`readback` 和 `execution`，每个字段超过 600 字符会标记截断；需要完整数据时用 `--select`、`--out` 或读取本次留档。
@@ -149,7 +149,7 @@ compact 摘要保留结构化 `result`、`expectResult`、`readback` 和 `execut
 自动 CLI 留档与启用脱敏的服务端 trace 会遮蔽结构化 password、Authorization、token、API key、secret、Cookie 等字段。输入命令的 text/value/key/keys 被遮蔽，相关响应正文也不自动留存；嵌套批次同样处理。`--sensitive` 对应 `params.sensitive:true`，用于含凭据的任意 JS 等操作，遮蔽该次请求参数和响应正文：
 
 ```powershell
-dsb --id 1001 run execute_js --params '@private-query.json' --sensitive
+dsb --id 1001 -e 'return await browserUse.executeJs(browserUse.args.query)' --arg-file query=private-query.json --sensitive
 ```
 
 实时 stdout 与显式 `--out` 导出保留原值；`--sensitive` 不关闭截图、页面文本产物或其他浏览器采集。任意文本中的秘密无法仅凭字段名识别，历史文件不会追溯处理。`--no-record` 仅关闭 CLI 留档；服务端 trace 由其配置独立控制。新日志中的命令 ID、状态和阶段仍可用于排查。
@@ -165,7 +165,7 @@ dsb --id 1001 run execute_js --params '@private-query.json' --sensitive
 | `BROWSER_CONFIG_CONFLICT` | 与已保留浏览器的 headless、display、profile 或媒体配置不同 | 改用相同配置共用它，或换 `--port`；不要关闭别人在用的浏览器 |
 | `DISPLAY_UNAVAILABLE` | Linux 服务没有 `DISPLAY`，又要显示窗口 | `--display :1`，或 `--headless` |
 | `TASK_ALREADY_EXISTS` | 这个任务 ID 已在运行 | 复用它，或换 `--id` |
-| `TASK_NOT_FOUND` | 任务不存在（常见于服务重启后） | 先 `dsb tasks`，再重新 `start` |
+| `TASK_NOT_FOUND` | 任务不存在（常见于服务重启后） | 先读取 `browserUse.listTasks()`，再重新 `start` |
 
 ## 动作已发生的错误：不要重复
 

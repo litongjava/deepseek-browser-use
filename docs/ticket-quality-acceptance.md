@@ -40,7 +40,7 @@ build build.txt
 从仓库根目录执行（任务 ID 是示例，必须使用自己拥有的已完成查询任务）：
 
 ```powershell
-dsb --id 41011 --session ticket-quality-acceptance js '@scripts/js/tickets-rail-snapshot.js' --out tmp/ticket-quality-live.json
+dsb --id 41011 --session ticket-quality-acceptance -e 'return await browserUse.executeJs(browserUse.args)' --arg-file body=scripts/js/tickets-rail-snapshot.js --out tmp/ticket-quality-live.json
 dsb-tickets.cmd --input tmp/ticket-quality-live.json --format dsb --date 2026-10-11 --summary --out tmp/ticket-quality-summary.json
 ```
 
@@ -77,7 +77,7 @@ dsb-tickets.cmd --input tmp/ticket-quality-live.json --format dsb --date 2026-10
 | 本地 CLI 安装 | `build build.txt` 执行测试及 `go install .` 成功 |
 | 本地票务命令安装 | `build build.txt` 执行测试及本地 npm 安装成功 |
 | 非项目目录运行 | `dsb-tickets.cmd --help` 及真实快照校验通过 |
-| 安装版 CLI 负向验收 | `js --body` 返回退出3及正确写法；缺失 select 返回3，随后本地 last 恢复原始标题 |
+| 当时安装版 CLI 负向验收 | 旧版脚本参数误用返回退出3及正确写法；缺失 select 返回3，随后本地证据恢复原始标题 |
 | 最终真实快照 | 北京时间14:38:59，55条方案、54个车次，行级日期通过，warnings为空 |
 
 安装前保留了旧 CLI 二进制备份，未修改或重启 Java 后端服务。最终验收另外覆盖“表单新日期、结果行旧日期且时刻/库存相同”的离线负例，返回 DATE_MISMATCH；缺少结果行日期时明确提示 UNVERIFIED_DOM_DATE。

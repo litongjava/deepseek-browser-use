@@ -17,7 +17,7 @@
 
 ### 1.1 服务
 
-先用 `dsb list_methods` 核实当前能力，浏览器兼容性见 1.2。
+先用 `dsb -e 'return browserUse.methods()'` 核实当前能力，浏览器兼容性见 1.2。
 
 ### 1.2 为什么必须是 Firefox
 

@@ -1,0 +1,63 @@
+package nexus.io.ai.browser.script;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Function;
+import com.alibaba.fastjson2.JSONObject;
+
+/** Keep Playwright on its owning thread. During a routed request the guest may reply to the callback. */
+public final class ScriptExchange {
+  private record Call(JSONObject request, CompletableFuture<JSONObject> reply) {}
+  private final LinkedBlockingQueue<Call> calls = new LinkedBlockingQueue<>(2);
+  private Call active;
+  private volatile boolean closed;
+
+  private JSONObject fromGuest(JSONObject request) {
+    if (closed) { throw new IllegalStateException("Script closed"); }
+    Call call = new Call(request,new CompletableFuture<>());
+    try { calls.put(call); return call.reply.get(); }
+    catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Script cancelled",e); }
+    catch (ExecutionException e) { throw new IllegalStateException(e.getCause()); }
+  }
+
+  private Call take() {
+    try { return calls.take(); }
+    catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Script cancelled",e); }
+  }
+
+  public JSONObject callback(JSONObject event) {
+    if (active == null || closed) { throw new IllegalStateException("Callback outside a script action"); }
+    active.reply.complete(JSONObject.of("event",event));
+    active = take();
+    if (!"callback".equals(active.request.getString("kind"))) { throw new IllegalStateException("Expected a route decision"); }
+    return active.request.getJSONObject("params");
+  }
+
+  public JSONObject run(JSONObject input, Function<JSONObject,JSONObject> execute) {
+    Thread guest = Thread.ofPlatform().daemon().name("browser-script-quickjs").unstarted(() -> {
+      JSONObject result;
+      try { result = ScriptVM.execute(input,this::fromGuest); }
+      catch (RuntimeException | StackOverflowError e) { result = JSONObject.of("ok",false,"code","SCRIPT_ERROR","message","Script engine stopped: "+e.getClass().getSimpleName()); }
+      if (!closed) { calls.offer(new Call(null,CompletableFuture.completedFuture(result))); }
+    });
+    guest.start();
+    try {
+      for (;;) {
+        active = take();
+        if (active.request == null) { return active.reply.join(); }
+        JSONObject value = execute.apply(active.request);
+        active.reply.complete(value);
+        active = null;
+      }
+    } finally {
+      closed = true;
+      guest.interrupt();
+      boolean interrupted = Thread.interrupted();
+      while (guest.isAlive()) {
+        try { guest.join(); } catch (InterruptedException e) { interrupted = true; }
+      }
+      if (interrupted) { Thread.currentThread().interrupt(); }
+    }
+  }
+}

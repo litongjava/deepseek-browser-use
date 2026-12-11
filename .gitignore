@@ -206,3 +206,5 @@ scripts/test/*
 .workbuddy
 # dsb local backend runtime (built jars and browser profile with sign-ins)
 .dsb-backend/
+# Private script smoke-test profile, downloads, binaries and logs.
+/temp/server-script/

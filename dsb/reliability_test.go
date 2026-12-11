@@ -48,8 +48,7 @@ func TestReliabilityWireOptions(t *testing.T) {
 		method string
 	}{
 		{[]string{"diagnose"}, "get_diagnostics"},
-		{[]string{"cancel", "42"}, "cancel_command"},
-		{[]string{"run", "click_element_by_role", "-p", "role=button", "--expect", `{"js":"true","truthy":true,"timeoutMs":200}`, "--readback", "document.title", "--command-timeout-ms", "1000", "--sensitive"}, "click_element_by_role"},
+		{[]string{"diagnose", "--cancel", "42"}, "cancel_command"},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -19,10 +19,9 @@
 使用 PATH 中的 `dsb`，保持同一任务 ID 与服务目标。下列 ID 需换成当前任务自己的 ID；已有任务先核对后复用。依次等待上一条结束。
 
 ```shell
-dsb --port 10049 methods
+dsb --port 10049 -e 'return browserUse.methods()'
 dsb --port 10049 --id 1001 start --browser chrome --headful
-dsb --port 10049 --id 1001 run go_to_url -p url=https://weibo.com/
-dsb --port 10049 --id 1001 state --full --out weibo-state-001.json
+dsb --port 10049 --id 1001 -e 'await page.goto("https://weibo.com/"); return await browserUse.getBrowserState()' --out weibo-state-001.json
 ```
 
 检查退出码与响应，不能把命令示例当成已执行记录。登录态以网站页面为准，不以 profile 存在、任务启动成功或曾登录过为准。
@@ -52,10 +51,10 @@ DOM 足够时不调用站内接口。仅在页面实际使用、用户可访问�
 
 - `fetch('/api/...')` 根据当前文档的 `document.baseURI` 解析，通常是当前页面 origin，但 `<base href>` 也可能改变基准地址。它不是“微博接口默认域名”，在搜索子域不会自动切到移动站。先用 `new URL(path, document.baseURI)` 检查最终目标；下面示例显式使用已校验的 `location.origin` 构造绝对 URL。
 - 同属微博不等于同源：协议、主机、端口任一不同即不同源。先正常导航到获准访问的目标站点页面，再取新 DOM 与 origin；仍不匹配就不请求，回到 DOM 读取或说明限制。
-- 请求脚本内部也要再次核验 origin，避免预检后上下文变化。多行 JS 保存为 UTF-8 文件，用 `dsb js '@脚本.js'` 执行。以下仅展示守卫，必须将占位符替换成实际观察到的目标，不是可直接运行的微博接口配方。
+- 请求脚本内部也要再次核验 origin，避免预检后上下文变化。多行 JS 保存为 UTF-8 文件，用 `dsb script 脚本.js` 执行。以下仅展示守卫，必须将占位符替换成实际观察到的目标。
 
 ```js
-async () => {
+return await page.evaluate(async () => {
   const expectedOrigin = 'https://已核实的目标主机';
   if (location.origin !== expectedOrigin) {
     return { skipped: true, reason: 'origin_mismatch', origin: location.origin };
@@ -71,7 +70,7 @@ async () => {
     status: response.status, ok: response.ok,
     contentType: response.headers.get('content-type')
   };
-}
+});
 ```
 
 实际读取正文时，在这一次获准请求中核验 HTTP 状态、内容类型与业务结构，仅返回所需评论字段及计数。不要为了先看状态再取正文重复请求，也不要返回完整用户对象。登录 HTML、业务错误或 JSON 解析失败不能记为“0 条评论”。

@@ -130,7 +130,7 @@ func outProjectionCase(t *testing.T, client CommandAPI, command func(CommandAPI,
 
 func TestOutWithSelectPrintsSelection(t *testing.T) {
 	client := &stubClient{stubBase{data: ObjOf("title", "页面标题", "other", "retained")}}
-	code, stdout, stderr, file := outProjectionCase(t, client, cmdRun, "run", "get_title", "--select", "data.title")
+	code, stdout, stderr, file := outProjectionCase(t, client, cmdClose, "close", "--select", "data.title")
 	if code != ExitOK || strings.TrimSpace(stdout) != `"页面标题"` {
 		t.Fatalf("exit=%d stdout=%q", code, stdout)
 	}
@@ -142,15 +142,9 @@ func TestOutWithSelectPrintsSelection(t *testing.T) {
 func TestOutWithFieldsPrintsFieldsObject(t *testing.T) {
 	client := &stubClient{stubBase{data: ObjOf("title", "页面标题", "other", "retained")}}
 	for name, command := range map[string]func(CommandAPI, *Args, *Printer) (int, error){
-		"run": cmdRun, "state": cmdState, "js": cmdJS,
+		"close": cmdClose, "start": cmdStart,
 	} {
 		argv := []string{name}
-		switch name {
-		case "run":
-			argv = append(argv, "get_title")
-		case "js":
-			argv = append(argv, "document.title")
-		}
 		argv = append(argv, "--fields", "t=data.title", "--fields", "ok=ok")
 		code, stdout, _, file := outProjectionCase(t, client, command, argv...)
 		value, err := DecodeJSON(stdout)
@@ -168,17 +162,17 @@ func TestOutWithFieldsPrintsFieldsObject(t *testing.T) {
 
 func TestOutWithMissingPathStillExitsUsage(t *testing.T) {
 	client := &stubClient{stubBase{data: ObjOf("title", "页面标题")}}
-	code, stdout, _, _ := outProjectionCase(t, client, cmdRun, "run", "get_title", "--select", "data.missing")
+	code, stdout, _, _ := outProjectionCase(t, client, cmdClose, "close", "--select", "data.missing")
 	if code != ExitUsage || strings.TrimSpace(stdout) != "null" {
 		t.Errorf("--select 打偏: exit=%d stdout=%q", code, stdout)
 	}
-	code, stdout, stderr, _ := outProjectionCase(t, client, cmdRun, "run", "get_title", "--fields", "m=data.missing")
+	code, stdout, stderr, _ := outProjectionCase(t, client, cmdClose, "close", "--fields", "m=data.missing")
 	if code != ExitUsage || !strings.Contains(stdout, `"m": null`) || !strings.Contains(stderr, "Missing output field") {
 		t.Errorf("--fields 打偏: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	// 失败响应:退出码保持业务失败,投影照打
 	failing := &stubClient{stubBase{data: ObjOf("title", "页面标题"), okSet: true, ok: false}}
-	code, stdout, _, _ = outProjectionCase(t, failing, cmdRun, "run", "get_title", "--select", "data.title")
+	code, stdout, _, _ = outProjectionCase(t, failing, cmdClose, "close", "--select", "data.title")
 	if code != ExitBusiness || strings.TrimSpace(stdout) != `"页面标题"` {
 		t.Errorf("失败响应: exit=%d stdout=%q", code, stdout)
 	}
@@ -186,7 +180,7 @@ func TestOutWithMissingPathStillExitsUsage(t *testing.T) {
 
 func TestOutAloneUnchanged(t *testing.T) {
 	client := &stubClient{stubBase{data: ObjOf("title", "页面标题")}}
-	code, stdout, stderr, file := outProjectionCase(t, client, cmdRun, "run", "get_title")
+	code, stdout, stderr, file := outProjectionCase(t, client, cmdClose, "close")
 	lines := nonEmptyLines(stdout)
 	if code != ExitOK || len(lines) != 1 || !strings.HasPrefix(lines[0], "已写入 ") || stderr != "" {
 		t.Errorf("--out 单用: exit=%d stdout=%q stderr=%q", code, stdout, stderr)

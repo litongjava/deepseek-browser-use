@@ -5,9 +5,8 @@
 ## 连接与生命周期
 
 ```powershell
-dsb targets --endpoint http://127.0.0.1:9222
-dsb attach --endpoint http://127.0.0.1:9222 --url http://tauri.localhost/
-dsb state --text-only
+dsb -e 'return await browserUse.targets({endpoint:"http://127.0.0.1:9222"})'
+dsb -e 'await browserUse.attach({endpoint:"http://127.0.0.1:9222",url:"http://tauri.localhost/"})' --state
 dsb close
 ```
 
@@ -20,7 +19,7 @@ endpoint 是调试地址，不是 dsb 服务端口。`targets` 每项含 `target
 URL/Tauri 标志不能证明真实后端。项目提供只读断言，核验 URL、版本、mock 状态及后端身份；缺失字段和 unknown 不能当作 real。
 
 ```powershell
-dsb run click_element_by_selector -p selector=#refresh -p mode=mouse --precondition '@environment.json' --expect '@business.json' --diagnostics --out refresh.txt
+dsb -e 'return await browserUse.clickElementBySelector({selector:"#refresh",mode:"mouse",precondition:browserUse.args.environment,expect:browserUse.args.business})' --arg "environment=$(Get-Content -Raw environment.json)" --arg "business=$(Get-Content -Raw business.json)" --out refresh.txt
 ```
 
 `precondition` 复用 [expect 比较器](command-reliability.md)，在动作前检查；失败返回 `PRECONDITION_FAILED`、`actionExecuted:false`。每次按需传入，不是持久保证；环境仍可能在检查后变化。结果保留 `preconditionResult`、`expectResult`。表达式须只读。
@@ -44,13 +43,12 @@ dsb report --record-dir logs/agent/native-test --out report.txt --markdown repor
 用于已开启 `WebView.setWebContentsDebuggingEnabled(true)` 的 Android debug 构建（Tauri Android 或原生 WebView 应用；仅在 `BuildConfig.DEBUG` 下开启，release 包不得开启）。`dsb` 会自动查找目标进程 PID 与 `@webview_devtools_remote_<pid>`，分配空闲本地端口建立 `adb forward`，探测 `/json/version`（或 `/json/list`）后再附着，无需手动转发端口：
 
 ```powershell
-dsb --id 2001 targets --adb <serial> --package <pkg>
-dsb --id 2001 attach --adb <serial> --package <pkg> --url http://tauri.localhost/mobile/login
-dsb --id 2001 state --text-only
+dsb --id 2001 start --adb <serial> --package <pkg> --url http://tauri.localhost/mobile/login
+dsb --id 2001 -e 'return (await browserUse.getBrowserState()).data.text' --raw
 dsb --id 2001 close
 ```
 
-- `--endpoint` 与 `--adb`/`--package` 互斥；`--adb` 与 `--package` 必须成对传入，且写在子命令（`targets`/`attach`）之后。
-- `targets` 优先通过 HTTP `/json/list` 轻量枚举页面目标，并在命令结束时立即移除临时 `adb forward`；`attach` 会按任务 ID 记录转发端口，待 `close` 或 `shutdown` 时自动移除（失败时立即清理）。`close` 只断开连接并移除转发，不关闭手机端 App。
+- `--adb` 与 `--package` 必须成对传给 `start`。已有转发时，用 `browserUse.targets({endpoint})` 枚举，再用 `browserUse.attach({endpoint,targetId})` 连接。
+- `start --adb` 按任务 ID 记录转发端口；`close` 断开连接并移除本任务的转发，不关闭手机端 App。
 - 后端初始化 Playwright driver 时会自动兼容 Android WebView 不支持 `Browser.setDownloadBehavior`（`Browser context management is not supported`）的情况，默认 10049 端口可直接同时服务桌面浏览器与 Android WebView，无需额外开启兼容端口或外部 driver。
 - 发现或转发失败时返回 `actionStatus:not-started`、`retrySafe:true`，错误码包括 `ADB_UNAVAILABLE`、`ANDROID_WEBVIEW_NOT_FOUND`、`ANDROID_WEBVIEW_DEBUG_OFF`、`ADB_FORWARD_FAILED`、`CDP_DISCOVERY_FAILED`。

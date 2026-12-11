@@ -17,7 +17,7 @@
 ```powershell
 @{selector='#appName';text='示例应用';mode='type'} |
   ConvertTo-Json | Set-Content tmp/app-name.json -Encoding utf8
-dsb --port 10049 --id 1001 run input_text_by_selector --params '@tmp/app-name.json'
+dsb --port 10049 --id 1001 -e 'await browserUse.inputTextBySelector(browserUse.args.field)' --arg-file field=tmp/app-name.json --sensitive
 ```
 
 ## 人工验证与密钥

@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.alibaba.fastjson2.JSONObject;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.PlaywrightException;
 
 import lombok.extern.slf4j.Slf4j;
 import nexus.io.ai.browser.service.PlaywrightService.SharedBrowser;
@@ -43,19 +45,8 @@ final class CdpLaunchSupport {
   /** 与 {@code PlaywrightService.downloadsDir()} 保持一致:两条路的下载落点必须是同一个 */
   private static final String DOWNLOADS_SUBDIR = "broswer";
 
-  /**
-   * 要授予的权限
-   *
-   * <p>
-   * <b>注意这不是 Playwright 那一套名字。</b>Playwright 的 {@code setPermissions} 收的是
-   * {@code clipboard-read} / {@code clipboard-write},而 CDP 的 {@code Browser.grantPermissions}
-   * 认的是它自己 {@code PermissionType} 枚举里的 {@code clipboardReadWrite} /
-   * {@code clipboardSanitizedWrite}。照抄 Playwright 的名字会得到
-   * {@code Unknown permission type: clipboard-read} —— 而且这类错误如果被忽略,表现就是「剪贴板按钮
-   * 静默失效」,在站点侧完全看不出是权限问题。实测确认(见 {@code CdpClientTest})。
-   */
-  private static final List<String> PERMISSIONS = List.of("clipboardReadWrite", "clipboardSanitizedWrite",
-      "notifications");
+  /** Playwright maps these web permission names when granting on the live browser context. */
+  private static final List<String> PERMISSIONS = List.of("clipboard-read", "clipboard-write", "notifications");
 
   private CdpLaunchSupport() {
   }
@@ -76,7 +67,7 @@ final class CdpLaunchSupport {
    * @param endpoint 形如 {@code http://127.0.0.1:6573},来自 {@code ChromeLauncher}
    * @return 补设置的结果;连不上时返回 null(调用方据此知道「这次没拿到 CDP 身份」)
    */
-  static Facts apply(String endpoint, BrowserChoice type, Path profileDir, boolean userProfile) {
+  static Facts apply(String endpoint, BrowserChoice type, Path profileDir, BrowserContext context) {
     CdpBrowser browser;
     try {
       browser = CdpBrowser.connect(endpoint, CONNECT_TIMEOUT_MS, COMMAND_TIMEOUT_MS);
@@ -95,7 +86,7 @@ final class CdpLaunchSupport {
           protocolVersion, profileDir);
 
       applyDownloadBehavior(browser, notes);
-      applyPermissions(browser, notes);
+      applyPermissions(context, notes);
 
       return new Facts(product, protocolVersion, notes);
     } catch (CdpException e) {
@@ -136,11 +127,12 @@ final class CdpLaunchSupport {
    * 不授的话 {@code navigator.clipboard.readText()} 会直接抛权限错误,而页面上「复制/粘贴」类的按钮
    * 常常静默失败 —— 这类失败在站点侧看不出是权限问题。
    */
-  private static void applyPermissions(CdpBrowser browser, List<String> notes) {
+  private static void applyPermissions(BrowserContext context, List<String> notes) {
     try {
-      browser.grantPermissions(PERMISSIONS, null);
+      // The grant must outlive this short-lived diagnostic CDP connection.
+      context.grantPermissions(PERMISSIONS);
       notes.add("已授权限:" + String.join(" / ", PERMISSIONS));
-    } catch (CdpException e) {
+    } catch (PlaywrightException e) {
       notes.add("授权限失败(剪贴板类操作会不可用):" + e.getMessage());
       log.warn("用 CDP 授权限失败(不影响 start):{}", e.getMessage());
     }

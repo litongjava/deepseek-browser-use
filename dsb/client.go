@@ -167,6 +167,7 @@ type ClientOptions struct {
 // 不自动跟随重定向(urllib 默认跟随,但浏览器自动化接口不需要,这里保持简单且可预测)。
 func newHTTPClient() *http.Client {
 	return &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		// 逐请求设超时,所以这里不设总超时
 		Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
@@ -344,6 +345,9 @@ func (c *Client) requestOnce(path string, method string, body *requestBody, cont
 	request = request.WithContext(ctx)
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "dsb/"+version)
+	if token := os.Getenv("DSB_SERVER_TOKEN"); token != "" && path == pathCommand {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	} else if body != nil {
@@ -493,24 +497,6 @@ func (c *Client) Command(method string, params Value, taskID *int, timeout float
 	}
 	c.recordCall(label, envelope, response, "")
 	return response, nil
-}
-
-// Batch 跑一批命令。asynchronous 为真时立刻返回 jobId(不占用 HTTP 超时)。
-func (c *Client) Batch(commands []Value, stopOnError, stopOnExpectFailure, asynchronous bool,
-	maxDurationMs int, timeout float64, taskID *int) (*Response, error) {
-	params := NewObj()
-	params.Set("commands", commands)
-	params.Set("stopOnError", stopOnError)
-	if stopOnExpectFailure {
-		params.Set("stopOnExpectFailure", true)
-	}
-	if asynchronous {
-		params.Set("async", true)
-	}
-	if maxDurationMs > 0 {
-		params.Set("maxDurationMs", maxDurationMs)
-	}
-	return c.Command("commands", params, taskID, timeout, "commands")
 }
 
 // ------------------------------------------------------------------ 便捷方法

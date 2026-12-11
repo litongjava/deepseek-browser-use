@@ -126,6 +126,11 @@ public final class CommandTraceLog {
       String method = request == null ? null : request.getString("method");
       String taskId = request == null ? null : request.getString("id");
       JSONObject responseJson = toJson(response);
+      if (containsScript(request)) {
+        // Source, args, state, and return values are opaque and may contain unlabeled credentials.
+        request.put("params", "[script omitted]");
+        responseJson = JSONObject.of("ok", response.isOk(), "code", response.getCode());
+      }
       // 脱敏在**落盘之前**做:日志里有证件号、手机号、地址这类个人信息,原文留在磁盘上迟早出问题
       boolean sensitive = request != null && sensitiveRequest(request);
       redactJson(request);
@@ -343,6 +348,14 @@ public final class CommandTraceLog {
         }
       }
     }
+  }
+
+  private static boolean containsScript(Object value) {
+    if (value instanceof Map<?,?> object) {
+      return object.containsKey("run_script") || "run_script".equals(object.get("method"))
+          || "run_script".equals(object.get("command")) || object.values().stream().anyMatch(CommandTraceLog::containsScript);
+    }
+    return value instanceof List<?> array && array.stream().anyMatch(CommandTraceLog::containsScript);
   }
 
   private static boolean inputMethod(String method) {

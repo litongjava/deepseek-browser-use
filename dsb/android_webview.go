@@ -488,9 +488,8 @@ func cleanupAllAndroidForwards() {
 	writeAndroidForwards(path, nil)
 }
 
-// cmdAttachOrTargets executes attach or targets, resolving an Android WebView
-// endpoint via adb forward when --adb and --package are supplied.
-func cmdAttachOrTargets(client *Client, args *Args, out *Printer) (int, error) {
+// startAndroid owns the local adb forward; the server script owns the browser operation.
+func startAndroid(client *Client, args *Args, out *Printer) (int, error) {
 	var endpoint string
 	var forwardRec androidForwardRecord
 	var cleanup func()
@@ -515,9 +514,6 @@ func cmdAttachOrTargets(client *Client, args *Args, out *Printer) (int, error) {
 			}
 			return verdict(response), nil
 		}
-		if args.Command == "targets" {
-			defer cleanup()
-		}
 	}
 
 	params := ObjOf("endpoint", endpoint)
@@ -527,15 +523,20 @@ func cmdAttachOrTargets(client *Client, args *Args, out *Printer) (int, error) {
 	if args.TargetURL != nil {
 		params.Set("url", *args.TargetURL)
 	}
-	response, err := client.Command(args.Command, params, nil, 0, args.Command)
+	code := "return await browserUse.attach(browserUse.args)"
+	if args.ListTargets {
+		code = "return await browserUse.targets(browserUse.args)"
+	}
+	client.AutoStart = false
+	response, err := client.Command("run_script", ObjOf("code", code, "args", params), nil, 0, "run_script")
 	if err != nil {
 		if cleanup != nil {
 			cleanup()
 		}
 		return 0, err
 	}
-	if args.Command == "attach" && cleanup != nil {
-		if response.Ok() {
+	if cleanup != nil {
+		if response.Ok() && !args.ListTargets {
 			saveAndroidForward(client.TaskID, forwardRec)
 		} else {
 			cleanup()

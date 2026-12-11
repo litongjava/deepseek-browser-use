@@ -31,13 +31,13 @@
 CLI示例（仓库根目录）：
 
 ```powershell
-dsb --id 1001 state --text-only
-dsb --id 1001 state --out state.json
-dsb --id 1001 run screenshot -p fullPage=true -p fallbackToViewport=true -p timeoutMs=8000 --out shot.json
-dsb --id 1001 run screenshot -p force=true -p timeoutMs=3000 --out probe.json
+dsb --id 1001 -e 'return (await browserUse.getBrowserState()).data.text' --raw
+dsb --id 1001 -e 'return await browserUse.getBrowserState()' --out state.json
+dsb --id 1001 -e 'return await browserUse.screenshot({fullPage:true,fallbackToViewport:true,timeoutMs:8000})' --out shot.json
+dsb --id 1001 -e 'return await browserUse.screenshot({force:true,timeoutMs:3000})' --out probe.json
 ```
 
-``state --text-only`` 的stdout保持纯页面文本，截图降级、快照不可靠、观测不完整及索引不可用的告警保留在stderr。重定向stdout留证时也保存stderr。``--select``不代表可以忽略这些告警；``--out``保存完整JSON，优先于终端字段筛选。
+脚本返回 `data.text` 并加 `--raw` 可输出纯页面文本。需要索引或截图证据时，应返回整个状态，检查快照可靠性和截图降级字段。`--out` 保存脚本返回值，不要只导出文本后再推断这些字段。
 
 ## 诊断字段
 

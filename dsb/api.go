@@ -8,8 +8,6 @@ package main
 
 type CommandAPI interface {
 	Command(method string, params Value, taskID *int, timeout float64, label string) (*Response, error)
-	Batch(commands []Value, stopOnError, stopOnExpectFailure, asynchronous bool,
-		maxDurationMs int, timeout float64, taskID *int) (*Response, error)
 	Health() (*Response, error)
 	Methods() (*Response, error)
 	Config() (*Response, error)

@@ -20,7 +20,7 @@
 
 | 方法 | 参数 | 说明 |
 | --- | --- | --- |
-| `navigate` | `id`, `url`, `waitUntil`(默认 domcontentloaded), `timeoutMs`(1—120000) | 导航；等待阶段可选 commit/domcontentloaded/load/networkidle，返回实际 URL、status 和 waitUntil。CLI：`run navigate --wait-until load -p url=...` |
+| `navigate` | `url`, `waitUntil`(默认 domcontentloaded), `timeoutMs`(1—120000) | 导航；等待阶段可选 commit/domcontentloaded/load/networkidle，返回实际 URL、status 和 waitUntil。示例：`await browserUse.navigate({url,waitUntil:'load'})` |
 | `go_to_url` | `id`, `url`, `waitUntil`, `timeoutMs` | 与 `navigate` 等价。**打不开的地址会报 `errorCode:NETWORK_ERROR`**，并带上 `data.netError`（Chrome 的错误码，如 `ERR_NETWORK_CHANGED` / `ERR_CONNECTION_REFUSED`）与可重试建议 —— 这时页面是 **Chrome 自己的网络错误页**，上面没有任何内容可读，别去查选择器，先看本机代理 / VPN（见 `pitfalls.md` 第 74 条）。**落到 Cloudflare 人机验证页时**仍返回成功，但带 `data.challenge`（`errorCode:BOT_CHALLENGE`、`vendor`、`title`、`headless`）和 `data.warning`；有头浏览器通常几秒内自动通过；`get_browser_state` 同样带 `data.challenge` |
 | `get_browser_state` | `id`, `highlight`(默认 false), `screenshot`(默认 false), `viewportExpansion`, `includeElements`, `maxElements`, `includeFrames`, `strictSnapshot` | 见 `reading-pages.md`。`strictSnapshot`(bool，默认 false) 决定「这份索引什么时候作废」：默认只作废**结构变更**（读取期间增删了元素）与逐元素重校验失败的快照，实时行情这类只有文字/属性在变的页面索引仍然可用；传 `true` 恢复旧的「读取期间任何 DOM 变更即作废」判据 |
 | `list_frames` | `id`, `refresh`(bool，默认 true) | 列出页面上的**全部 frame**（含跨域 iframe）：`data.frames[]`（`index`/`url`/`name`/`isMain`/`parentIndex`/`depth`/`elementCount`/`indexRange`；读不出来的 frame 另有 `readError`）。`index 0` 固定是主 frame，其余按 frame 树深度优先编号。**顶层读不到元素时先看它**，见 `reading-pages.md`「跨域 iframe」 |
@@ -296,13 +296,13 @@ dsb --port 10049 upload 图样.jpg
 
 ```bash
 # 1) 移到目标点（坐标可由 execute_js 取 getBoundingClientRect 算出来）
-dsb run mouse_move -p x=990 -p y=280
+dsb -e 'await page.mouse.move(990,280)'
 # 2) 按住
-dsb run mouse_down -p button=left
+dsb -e 'await page.mouse.down({button:"left"})'
 # 3) 读那根自己的数值（脚本只读，可带重发开关）
-dsb js '@读图例.js' --retry-on-spurious
+dsb script 读图例.js  # 在脚本中用 page.evaluate 读取页面
 # 4) 一定要松开：忘了 mouse_up 会一直按着，后面每一次点击都会变成拖拽
-dsb run mouse_up -p button=left
+dsb -e 'await page.mouse.up({button:"left"})'
 ```
 
 时间轴上的**日期标签是 canvas 像素**，读不到文字（见 `get_element_text` 的 `canvasOnly`）。要确定「按住的是哪一天」，改从页面上的文字线索推：标的详情里的 `Last update at …`、页面标题、`document.title`、以及系统时钟（美股周末休市 → 最后一根就是上一个交易日）。
@@ -315,7 +315,7 @@ dsb run mouse_up -p button=left
 | `get_element_screenshot` | `id`, `index`(可选), `selector`(可选), `path`(可选), `inline`(bool，默认 false), `frame`(可选), `timeoutMs`(1—120000), `force`(bool) | 只截一个元素，返回 `data.path`+`data.url`+`data.size`、`data.target`；`inline: true` 时另给 `data.base64`。`index` 与 `selector` 传一个即可。元素在跨域 iframe 里时传 `frame`。自动/手动共用熔断；force仅探测一次。截图预算及结果范围见 [testing-evidence.md](testing-evidence.md)。 |
 | `pdf` | `id`, `path`(可选) | 存 PDF，返回 `data.path`；不传 `path` 落到 `~/Downloads/broswer/` |
 
-> 日常「看页面长什么样」**先别看图**：截图默认关闭；`state --screenshot` 或截图命令显式请求，`data.screenshot` 是请求后生成的截图地址，但把图读进上下文很贵，非必要不要读（见 `SKILL.md` 开头的省 token 铁律），读 `data.text` 就够了。`get_element_screenshot` 是验证码、二维码、图表这类「必须看图」的元素的标准做法：走 Playwright 自己的元素截图，**不受 canvas 跨域污染限制**（用 `execute_js` + canvas 手抠图，跨域图片会直接失败），而且只截一个元素、比整页图省得多。
+> 默认读 `data.text`，不截图。需要图片时调用 `browserUse.getBrowserState({screenshot:true})`，从 `data.screenshot` 取地址；只需验证码、二维码、图表时，用 `get_element_screenshot` 截一个元素，不受 canvas 跨域污染限制。
 
 ### Cookie 与本地存储
 
@@ -410,7 +410,7 @@ dsb run mouse_up -p button=left
 ```
 
 ```shell
-dsb --port 10049 --id 1001 batch api.json
+dsb --port 10049 --id 1001 -e 'const results=[]; for (const step of browserUse.args.steps) {const [name,params]=Object.entries(step)[0]; results.push(await browserUse.run(name,params))} return results' --arg-file steps=api.json
 ```
 
 **为什么顺序写就行**：`wait_for_response` **先回看再等** —— `lookBackSeconds`（默认 10 秒）内已经收到过的匹配响应会直接返回，`data.ageMs` 是它距今的毫秒数、`data.fromLookBack` 为 `true`。响应通常在你拿到点击结果之前就到了，所以顺序调用照样命中。`lookBackSeconds=0` 表示只等新响应（这时必须并发触发，而**同一个实例不要并发发请求**，见 `pitfalls.md` 第 13 条，所以一般不需要）。

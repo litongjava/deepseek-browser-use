@@ -69,7 +69,7 @@ public class BrowserResponseIntegrationTest {
   }
 
   @AfterClass public static void stop() {
-    if (id != null) service.close(id);
+    if (id != null) { service.close(id, true); }
     if (server != null) server.stop(0);
     if (fixtureWorkers != null) fixtureWorkers.shutdownNow();
     System.clearProperty(ChromeBrowser.KEY_PROFILE_DIR);
@@ -86,6 +86,40 @@ public class BrowserResponseIntegrationTest {
   }
 
   private Page page() { return service.getInstance(id).page; }
+  @Test public void serverScriptNavigatesClicksAndReadsInOneDispatch() {
+    Kv result = data(actions.execute(id,"run_script",JSONObject.of("code", """
+        await page.goto(browserUse.args.url);
+        const button = page.getByRole('button', {name:'No change'});
+        if (await button.isVisible()) {
+          await page.evaluate(() => document.querySelector('button').onclick = () => document.querySelector('input').value = 'clicked');
+          await button.click();
+        }
+        const field = page.locator('#field');
+        await expect(field).toHaveValue('clicked');
+        return await field.inputValue();
+        """, "args", JSONObject.of("url",base+"/"),"state",true)));
+    assertEquals("clicked",result.getStr("result"));
+    assertEquals(6,result.getInt("stepCount").intValue());
+    assertEquals(base+"/",((Kv)result.get("state")).getStr("url"));
+  }
+  @Test public void serverScriptCorrelatesRoutedResponseAndReadsClipboard() {
+    Kv result = data(actions.execute(id,"run_script",JSONObject.of("args",JSONObject.of("url",base+"/routed"),"code", """
+        const url = browserUse.args.url;
+        await page.route(url, route => route.fulfill({status:201, json:{value:'OK'}}));
+        const wait = page.waitForResponse(r => r.url() === url && r.status() === 201);
+        await page.goto(url);
+        if ((await (await wait).json()).value !== 'OK') throw Error('wrong response');
+        const [row] = await browserUse.requests({filter:'/routed'});
+        const saved = await browserUse.getResponseBody({requestId:row.requestId});
+        await page.unroute(url);
+        const clipboard = await page.evaluate(async () => {
+          await navigator.clipboard.writeText('B3-clipboard-fixture'); return await navigator.clipboard.readText();
+        });
+        return [JSON.parse(saved.data.body).value, clipboard];
+        """)));
+    assertEquals(List.of("OK", "B3-clipboard-fixture"), result.get("result"));
+  }
+
   private Kv data(RespBodyVo response) {
     assertTrue(response.getMsg(), response.isOk());
     return (Kv) response.getData();

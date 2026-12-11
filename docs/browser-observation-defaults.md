@@ -12,10 +12,10 @@ dsb --id 1001 close --close-browser # 显式关闭；任务已结束也可使用
 读取页面默认不画高亮、不截图，但照常生成元素索引和结构化文本。每次读取前清除旧高亮及其滚动、缩放监听器。开关互相独立：
 
 ```shell
-dsb --id 1001 state
-dsb --id 1001 state --highlight
-dsb --id 1001 state --screenshot
-dsb --id 1001 run go_to_url -p url=https://example.com --wait-until domcontentloaded
+dsb --id 1001 -e 'return await browserUse.getBrowserState()'
+dsb --id 1001 -e 'return await browserUse.getBrowserState({highlight:true})'
+dsb --id 1001 -e 'return await browserUse.getBrowserState({screenshot:true})'
+dsb --id 1001 -e 'await page.goto("https://example.com",{waitUntil:"domcontentloaded"})'
 ```
 
 导航等待阶段支持 `commit`、`domcontentloaded`（默认）、`load`、`networkidle`。HTTP 参数名为 `waitUntil`，可用 `timeoutMs` 指定 1—120000 毫秒的导航超时。页面业务完成仍需读回目标数据确认。

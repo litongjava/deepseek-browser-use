@@ -1519,7 +1519,7 @@ public class PlaywrightService {
       shared.process = launched.process();
       shared.context = context;
       // 用自己写的 CDP 库把 launch 期设置补齐(下载目录 / 权限),并记下浏览器亲口报的身份
-      CdpLaunchSupport.record(shared, CdpLaunchSupport.apply(launched.endpoint(), type, profileDir, userProfile));
+      CdpLaunchSupport.record(shared, CdpLaunchSupport.apply(launched.endpoint(), type, profileDir, context));
       // CDP 模式下**一律不认领接上时已经存在的页签**,任务宁可自己新开一个,原因有两个:
       // 1. 用用户 profile 时,那些页签是用户自己的(可能恢复了上次的会话),任何任务都不该动;
       // 2. 自己拉进程时,浏览器启动时那个页签(新标签页/会话恢复)会被它自己的启动流程换掉 ——
@@ -2697,7 +2697,7 @@ public class PlaywrightService {
    * @return {@code true} = 现在开始记了;{@code false} = 被 {@code browser.network.record=off} 关掉了,
    *         调用方应当如实说明「没在记」,而不是把空结果当成「没有请求」
    */
-  private boolean ensureRequestRecorder(BrowserInstance inst) {
+  boolean ensureRequestRecorder(BrowserInstance inst) {
     if ("off".equals(networkRecordModeFor(inst))) {
       return false;
     }
@@ -2822,15 +2822,20 @@ public class PlaywrightService {
     }
   }
 
+  public static void fulfillRoute(Route route, int status, String body, String contentType, Map<String,String> headers) {
+    Route.FulfillOptions options = new Route.FulfillOptions().setStatus(status).setBody(body == null ? "" : body);
+    if (contentType != null) { options.setContentType(contentType); }
+    if (headers != null) { options.setHeaders(headers); }
+    route.fulfill(options);
+  }
+
   private static void registerRoute(BrowserInstance inst, Page page, String urlPattern) {
     page.route(urlPattern, route -> {
       Kv current = inst.routes.get(urlPattern);
       if (current == null || "resume".equals(current.getStr("action"))) {
         route.resume();
       } else if ("mock".equals(current.getStr("action"))) {
-        route.fulfill(new Route.FulfillOptions().setStatus(current.getInt("status"))
-            .setBody(current.getStr("body") == null ? "" : current.getStr("body"))
-            .setContentType(current.getStr("contentType")));
+        fulfillRoute(route, current.getInt("status"), current.getStr("body"), current.getStr("contentType"), null);
       } else {
         route.abort();
       }

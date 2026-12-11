@@ -132,7 +132,7 @@ https://trains.ctrip.com/webapp/train/list?ticketType=2&dStation=武汉&aStation
 在浏览器工具仓库根目录操作。先按前述步骤完成正确日期的查询，再读取结果；示例中的任务ID必须属于当前执行者，日期必须替换为本次目标日期。
 
 ```powershell
-dsb --id 41011 --session rail-query js '@scripts/js/tickets-rail-snapshot.js' --out tmp/rail-snapshot.json
+dsb --id 41011 --session rail-query -e 'return await browserUse.executeJs(browserUse.args)' --arg-file body=scripts/js/tickets-rail-snapshot.js --out tmp/rail-snapshot.json
 dsb-tickets.cmd --input tmp/rail-snapshot.json --format dsb --date 2026-10-11 --summary --out tmp/rail-summary.json
 ```
 

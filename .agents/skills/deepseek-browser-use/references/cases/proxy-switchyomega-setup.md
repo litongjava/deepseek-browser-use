@@ -46,12 +46,11 @@ CDP 不支持或拒绝加载时，使用 `chrome://extensions/` 的开发者模�
 
 ## 4. 导入并启用
 
-下面 `EXTENSION_ID` 替换为实际返回值。将参数文件放在本地临时目录，用文件避免 shell 引号丢失；`-p` 多参数要重复传，不能用 `&` 拼成一个参数。
+将 `EXTENSION_ID` 替换为实际返回值，`path` 使用服务端可读的备份路径。
 
 ```bash
-dsb run go_to_url -p 'url=chrome-extension://EXTENSION_ID/options.html#!/io' --summary
-dsb state --text-only
-dsb run upload_file --params '@import.json' --summary
+dsb -e 'await page.goto("chrome-extension://EXTENSION_ID/options.html#!/io")' --state
+dsb -e 'await browserUse.uploadFile({selector:"#restore-local-file",path:browserUse.args.path})' --arg path=C:/Private/OmegaOptions.local.bak
 ```
 
 `import.json`：
@@ -64,10 +63,10 @@ dsb run upload_file --params '@import.json' --summary
 
 打开 `chrome-extension://EXTENSION_ID/popup-iframe.html`（可能跳转到 `popup/index.html`），使用当前快照的精确文本选择 `GAE-Proxy自动切换`。选择后弹窗标签页可能关闭；先读取现存页签，再重新打开弹窗只读验证。新版活动项为 `li.om-active`，旧版可为 `li.active`；不要把链接自身没有 class 当作未激活。
 
-保存为 `verify-mode.js`，使用 `dsb js '@verify-mode.js' --select data.result`：
+保存为 `verify-mode.js`，使用 `dsb script verify-mode.js`：
 
 ```javascript
-() => ({active: Array.from(document.querySelectorAll('li.om-active, li.active')).some(element => element.innerText.trim() === 'GAE-Proxy自动切换')})
+return await page.evaluate(() => ({active: Array.from(document.querySelectorAll('li.om-active, li.active')).some(element => element.innerText.trim() === 'GAE-Proxy自动切换')}));
 ```
 
 确认启动配置和当前激活配置都为目标模式。只写入 `-startupProfileName` 不代表已切换当前模式。
@@ -76,5 +75,5 @@ dsb run upload_file --params '@import.json' --summary
 
 - 回读扩展 enabled、GAE-Proxy 地址端口、当前模式、启动模式。联网验证使用用户指定的测试站点，输出标题和成功/失败；页面打开仅证明可达性，不证明实际代理/直连路由。需要路由证明时再查询扩展匹配结果或代理日志的脱敏摘要。
 - 未重启实测时只报告已写入 profile，不保证重启持久性；不能为了验证关闭其他任务浏览器。交付时说明未打包目录需保留。
-- 例行动作用 `--summary`；读取单字段用 `--select`，首次定位才读 `state --text-only`。大型结果必要时 `--out` 留本地，再解析少量字段。不要用重复操作补输出。
+- 例行动作用 `--summary`；读取单字段用 `--select`，首次定位时加 `--state`。大型结果必要时 `--out` 留本地，再解析少量字段。不要用重复操作补输出。
 - 返回 3–5 行结果即可，不显示完整 profile 路径、内部地址、私人规则、认证字段、下载 URL 查询参数或大段响应。此次执行中的输出与错误复盘见 [执行复盘](proxy-switchyomega-setup/execution-review.md)。

@@ -18,7 +18,7 @@
 | 关闭定期存款页 | `https://online.eastwestbank.com/closeCD` |
 | 会话超时页 | `https://online.eastwestbank.com/logout` |
 | 关闭定期接口 | `DELETE https://mpp.eastwestbank.com/api/v1/user/accounts` |
-| 前端特征 | React + MUI 单页应用；首页账户卡片可能在视口外，需要 `state --viewport-expansion -1` |
+| 前端特征 | React + MUI 单页应用；首页账户卡片可能在视口外，可用 `browserUse.getBrowserState({viewportExpansion:-1})` |
 
 ## 2. 推荐流程
 
@@ -26,12 +26,12 @@
    - 若智能体运行在 Windows 隔离桌面（非 `Default`），先请用户在普通终端执行 `dsb server start`，后续所有命令加 `--no-auto-start`。
    - 中国大陆访问较慢，导航统一给足超时：
      ```bash
-     '[{"go_to_url":{"url":"https://www.eastwestbank.com/","timeoutMs":60000}},{"bring_to_front":{}}]' | dsb --no-auto-start --timeout 120 batch - --summary
+     dsb --timeout 120 -e 'await page.goto("https://www.eastwestbank.com/",{timeout:60000}); await browserUse.bringToFront()' --summary
      ```
 2. **人工登录**
    - 调 `request_human_input`（带中文参数放 JSON 文件）并在对话中通知用户完成用户名、密码与二次验证。
 3. **定位目标定期存款并核对宽限期与可用余额**
-   - 用 `dsb --no-auto-start --timeout 120 state --viewport-expansion -1 --text-only` 读取全部账户（避免下方 CD 卡片因在视口外缺少索引）。
+   - 用 `dsb --timeout 120 -e 'return (await browserUse.getBrowserState({viewportExpansion:-1})).data.text' --raw --sensitive` 读取全部账户（避免下方 CD 卡片因在视口外缺少索引）。
    - 用精确选择器点击目标 CD 卡片（例如 `div[role="button"][aria-label="Certificate of Deposit (<尾号>)"]`），再用 `wait_for_text` 等待 `关闭定期存款账户` 出现（交易记录与详情接口异步加载可能需 5~20 秒）。
    - 核对要点：
      - **目前余额**与**可用余额**是否一致（若刚入账一笔到期利息但尚未计入可用余额，通常表示日终批处理尚未完成）；

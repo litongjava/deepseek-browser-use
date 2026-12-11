@@ -96,7 +96,7 @@ browser.chrome.extraArgs=--use-angle=swiftshader,--enable-unsafe-swiftshader
 2. 在页面里检查 WebGL：
 
    ```bash
-   dsb js 'document.createElement("canvas").getContext("webgl") !== null'
+   dsb -e 'return await page.evaluate(() => document.createElement("canvas").getContext("webgl") !== null)'
    ```
 
    期望结果为 `true`。

@@ -1,16 +1,12 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
-	"time"
 )
-
-const scriptMaxSteps = 200
 
 func readScript(path string) (string, error) {
 	file := os.Stdin
@@ -23,45 +19,70 @@ func readScript(path string) (string, error) {
 	}
 	const limit = 1 << 20
 	b, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil {
-		return "", usageErrorf("read script: %v", err)
-	}
-	if len(b) > limit {
-		return "", usageErrorf("script source exceeds 1 MiB")
+	if err != nil || len(b) > limit {
+		return "", usageErrorf("cannot read script (maximum 1 MiB)")
 	}
 	return strings.TrimPrefix(string(b), "\ufeff"), nil
 }
 
 func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
-	duration := time.Duration(args.Timeout * float64(time.Second))
-	if duration <= 0 || args.Index != nil {
-		return 0, usageErrorf("script requires a positive finite --timeout and does not support --index")
+	if args.Timeout < .001 || args.Timeout > 900 || math.IsNaN(args.Timeout) || args.Index != nil {
+		return 0, usageErrorf("script requires --timeout .001..900 seconds and does not support --index")
 	}
 	vars, err := parseKV(args.Var)
 	if err != nil {
 		return 0, err
 	}
-	source, err := readScript(*args.File)
+	for _, pair := range args.ArgFiles {
+		key,path,ok := strings.Cut(pair,"=")
+		if !ok || key == "" || path == "" || path == "-" || vars.Has(key) { return 0,usageErrorf("--arg-file requires a unique K=FILE") }
+		text,err := readScript(path); if err != nil { return 0,err }
+		if alwaysTextParams[key] { vars.Set(key,text) } else { vars.Set(key,parseValue(text)) }
+	}
+	source := derefOr(args.Inline, "")
+	if args.File != nil {
+		source, err = readScript(*args.File)
+		if err != nil {
+			return 0, err
+		}
+	}
+	if len(source) > 1<<20 || strings.TrimSpace(source) == "" {
+		return 0, usageErrorf("expected nonempty script of at most 1 MiB")
+	}
+	params := ObjOf("code", source, "args", vars, "timeoutMs", numberFromInt(int(args.Timeout*1000)), "state", args.ScriptState, "sensitive", args.Sensitive)
+	if args.FailureScreenshot { params.Set("failureScreenshot", true) }
+	client.AutoStart = false
+	variant := "run_script"
+	if args.Out != nil { variant = "" }
+	response, err := client.Command("run_script", params, nil, args.Timeout+5, variant)
 	if err != nil {
 		return 0, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), duration)
-	defer cancel()
-	client.AutoStart = false // A script never starts a service or replays a request.
-	runner := scriptRunner{ctx: ctx, client: client, sensitive: args.Sensitive}
-	value, err := executeScript(ctx, source, vars, out.ErrOut, runner.step)
-	if err != nil {
-		out.Warn(fmt.Sprintf("script step %d: %s", runner.steps, compactText(redactBodyText(err.Error()), 600)))
+	data := response.Data()
+	if !response.Ok() {
+		msg := response.Msg()
+		if strings.Contains(msg, "run_script") && (strings.Contains(msg, "unsupported method") || strings.Contains(msg, "不支持") || strings.Contains(msg, "unknown method")) {
+			out.Warn("run_script unavailable: update/restart the server")
+		} else {
+			out.Warn(msg + " " + EncodeJSON(data, encCompact))
+		}
 		return ExitBusiness, nil
 	}
-	text := EncodeJSON(value, encCompact)
+	for _, line := range asArray(objGet(data, "logs")) {
+		fmt.Fprintln(out.ErrOut, pyStr(line))
+	}
+	value := objGet(data, "result")
+	if args.ScriptState {
+		value = ObjOf("result", value, "state", objGet(data, "state"))
+	}
+	text, count := EncodeJSON(value, encCompact), pyStr(objGet(data, "stepCount"))
 	projecting := out.Select != nil || len(out.Fields) > 0
 	if args.Out != nil {
 		if err := writeTextFile(*args.Out, text+"\n"); err != nil {
 			return 0, usageErrorf("write result: %v (script already ran; do not replay)", err)
 		}
 		if !projecting {
-			out.Line(fmt.Sprintf("script OK steps=%d out=%s", runner.steps, *args.Out))
+			out.Line(fmt.Sprintf("script OK steps=%s out=%s", count, *args.Out))
 			return ExitOK, nil
 		}
 	}
@@ -69,68 +90,11 @@ func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
 	case projecting:
 		out.JSON(value)
 	case args.Compact:
-		out.Line(fmt.Sprintf("script OK steps=%d result=%s", runner.steps, compactText(text, 400)))
+		out.Line(fmt.Sprintf("script OK steps=%s result=%s", count, compactText(text, 400)))
+	case args.Raw:
+		out.Line(pyStr(value))
 	default:
 		out.Line(text)
 	}
 	return ExitOK, nil
-}
-
-type scriptRunner struct {
-	ctx       context.Context
-	client    CommandAPI
-	sensitive bool
-	steps     int
-}
-
-func (s *scriptRunner) step(request string) Value {
-	s.steps++
-	if s.steps > scriptMaxSteps {
-		panic(scriptFault{fmt.Errorf("maximum of %d steps exceeded", scriptMaxSteps)})
-	}
-	failure := func(code Value, message string) Value {
-		return ObjOf("error", ObjOf("step", numberFromInt(s.steps), "code", code, "message", message))
-	}
-	deadline, _ := s.ctx.Deadline()
-	remaining := time.Until(deadline)
-	if remaining <= 0 {
-		panic(scriptFault{context.DeadlineExceeded})
-	}
-	item, err := DecodeJSON(request)
-	params := asObj(objGet(item, "params"))
-	if err != nil || params == nil {
-		return failure("INVALID_PARAMS", "params must be a JSON object")
-	}
-	if objStr(item, "kind") == "sleep" {
-		n, _ := objGet(params, "ms").(json.Number)
-		ms, err := n.Int64()
-		if err != nil || ms < 0 || ms > 30000 {
-			return failure("INVALID_PARAMS", "sleep expects an integer from 0 to 30000 ms")
-		}
-		select {
-		case <-time.After(time.Duration(ms) * time.Millisecond):
-			return ObjOf("value", nil)
-		case <-s.ctx.Done():
-			panic(scriptFault{s.ctx.Err()})
-		}
-	}
-	method := objStr(item, "method")
-	if strings.TrimSpace(method) == "" {
-		return failure("INVALID_PARAMS", "method must be a non-empty string")
-	}
-	if s.sensitive {
-		params.Set("sensitive", true)
-	}
-	response, err := s.client.Command(method, params, nil, remaining.Seconds(), method)
-	if err != nil {
-		return failure("TRANSPORT_ERROR", err.Error())
-	}
-	if !response.Ok() {
-		code := objGet(response.Data(), "errorCode")
-		if code == nil {
-			code = objGet(response.Envelope, "code")
-		}
-		return failure(code, firstNonEmpty(response.Msg(), method+" failed"))
-	}
-	return ObjOf("value", response.Envelope)
 }

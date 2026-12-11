@@ -55,7 +55,7 @@ $Jar = Join-Path $SecretDir "cookies.txt"
 $Records = Join-Path $SecretDir "dsb-records"
 $TaskId = "<已交接的数字任务ID>"
 $Session = "<本次独占会话标签>"
-dsb --id $TaskId --session $Session --no-auto-start --no-record --record-dir $Records run get_cookies -p "url=$VideoUrl" --out $Raw
+dsb --id $TaskId --session $Session --no-auto-start --no-record --record-dir $Records -e 'return await browserUse.getCookies(browserUse.args)' --arg "url=$VideoUrl" --sensitive --out $Raw
 if ($LASTEXITCODE -ne 0) { throw "导出失败，不打印响应正文" }
 
 $Response = [System.IO.File]::ReadAllText($Raw) | ConvertFrom-Json

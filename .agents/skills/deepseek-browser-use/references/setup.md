@@ -48,7 +48,7 @@ dsb server init --repo-dir .      # 记录仓库位置到 ~/.dsb/config.json，�
 dsb server build                  # Maven 构建，产物归档到 .dsb-backend/releases/<commit>/backend.jar
 dsb server start                  # 已在运行则复用
 dsb health
-dsb selftest --browser chrome     # 可选：本地自检页端到端验证，不依赖外网
+dsb -e 'await page.goto("data:text/html,<title>local</title>"); await expect(page).toHaveTitle("local")' # 用自己的测试任务验证
 ```
 
 也可直接运行发行包：`java -jar deepseek-browser-use-<版本>-<平台>.jar`，发行包内嵌 Chromium 和 Playwright driver。

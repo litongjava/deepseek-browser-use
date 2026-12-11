@@ -1,6 +1,6 @@
 # 参数定义（自动生成）
 
-由 CommandTable / CommandSchema 生成；运行时使用 `dsb run list_methods -p details=true -p filter=wait_for_function` 查询。
+由 CommandTable / CommandSchema 生成；运行时使用 `dsb -e 'return browserUse.help("waitForFunction")' --raw` 查询。
 
 `!` 表示必填，`|` 表示至少提供其中一个，逗号分隔不同必选组。类型必须匹配 JSON；*Ms 为毫秒，*Seconds 为秒。
 
@@ -8,6 +8,7 @@
 
 | 方法 | 参数 | 必选组 | 枚举 |
 | --- | --- | --- | --- |
+| `run_script` | code:string! args:object state:boolean failureScreenshot:boolean timeoutMs:integer |  | {} |
 | `attach` | endpoint:string! targetId:string url:string |  | {} |
 | `targets` | endpoint:string! |  | {} |
 | `get_diagnostics` |  |  | {} |

@@ -51,7 +51,7 @@ dsb-tickets.cmd --input "D:/path/to/input.json" --date 2026-10-11 --summary
 
 ~~~powershell
 # Use the existing browser task; do not start another service.
-dsb --id 41011 js '@scripts/js/tickets-rail-snapshot.js' --out tmp/rail-snapshot.json
+dsb --id 41011 -e 'return await browserUse.executeJs(browserUse.args)' --arg-file body=scripts/js/tickets-rail-snapshot.js --out tmp/rail-snapshot.json
 node scripts/tickets/cli.mjs --input tmp/rail-snapshot.json --format dsb --date 2026-10-11 --summary --out tmp/rail-summary.json
 ~~~
 

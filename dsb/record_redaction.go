@@ -11,7 +11,7 @@ const redactedCookieValue = "[REDACTED]"
 func sensitiveRequest(value Value) bool {
 	switch node := value.(type) {
 	case *Obj:
-		if objGet(node, "sensitive") == true {
+		if objGet(node, "sensitive") == true || objStr(node, "method") == "run_script" {
 			return true
 		}
 		for _, key := range node.Keys() {
@@ -191,6 +191,11 @@ func secretField(key string) bool {
 }
 
 func redactInput(params *Obj, method string) {
+	if method == "run_script" {
+		params.Set("sensitive", true)
+		params.Set("code", "[script omitted]")
+		params.Set("args", "[arguments omitted]")
+	}
 	if objGet(params, "sensitive") == true {
 		for _, key := range params.Keys() {
 			if key != "sensitive" {

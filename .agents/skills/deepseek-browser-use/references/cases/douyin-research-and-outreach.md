@@ -20,7 +20,7 @@
 ### 坑 1：视频自动播放导致截图 8000ms 超时并触发熔断（CAPTURE_FAILED / circuit-open）
 - **现象**：打开视频播放页或含视频卡片的搜索页时，Playwright 等待渲染静止超时 8 秒，报错 `CAPTURE_FAILED`，随后所有命令提示 `capture: stage: circuit-open`（截图熔断）。
 - **避坑规范**：
-  1. **禁止依赖图片截图进行页面判断**，一律走 `dsb state --text-only` 读取结构化文本，或通过 `dsb js` 直接抓取 DOM；
+  1. 用 `dsb -e 'return (await browserUse.getBrowserState()).data.text' --raw` 读结构化文本，或用 `page.evaluate` 读取 DOM；
   2. 熔断是针对截图的自我保护，**底层的浏览器操作、导航和 JS 执行完全不受影响**；
   3. 不需要视觉留档时，直接忽略熔断日志，继续执行业务操作。
 
@@ -33,7 +33,7 @@
 - **现象**：刚调完 `get_browser_state` 拿到索引 86，紧接着调用 `click_element_by_index -p index=86`，立即报错 `索引越界/当前没有页面快照`。
 - **原因**：视频帧、弹幕和推荐流实时重绘，DOM 树在百毫秒内被重构。
 - **解决方案**：
-  - 优先用 JS 获取元素的实际屏幕坐标（`getBoundingClientRect()`），然后用 `dsb run mouse_click -p x=.. -p y=..` 点击；
+  - 在页面内读取 `getBoundingClientRect()`，再用 `await page.mouse.click(x, y)` 点击；
   - 或者直接在 JS 内执行 `el.click()`。
 
 ### 坑 4：SPURIOUS_DISPATCH
@@ -50,9 +50,9 @@
      ```
   3. 发送消息：使用 dsb 的按键命令触发回车：
      ```bash
-     dsb --id <ID> run send_keys -p keys=Enter
+     dsb --id <ID> -e 'await page.keyboard.press("Enter")'
      # 或使用已支持的别名
-     dsb --id <ID> run press_key -p key=Enter
+     dsb --id <ID> -e 'await browserUse.sendKeys({keys:"Enter"})'
      ```
 
 ### 坑 6：平台隐私设置导致对方“无法回复私信”
@@ -74,16 +74,16 @@ dsb --id 2026100901 start --browser chrome --headful
 
 ### 步骤 2：导航至目标视频或搜索页
 ```bash
-dsb --id 2026100901 run go_to_url -p url='https://www.douyin.com/video/<视频ID>'
+dsb --id 2026100901 -e 'await page.goto(browserUse.args.url)' --arg 'url=https://www.douyin.com/video/<视频ID>'
 ```
 
 ### 步骤 3：唤起评论区并穿透虚拟列表加载深度评论
 ```bash
 # 1. 点击评论图标（通过 JS 找到评论按钮并点击）
-dsb --id 2026100901 js "() => { const b = document.querySelector('[data-e2e="comment-icon"]') || Array.from(document.querySelectorAll('*')).find(e => e.getAttribute('aria-label')?.includes('评论')); b?.click(); }"
+dsb --id 2026100901 -e 'await page.locator("[data-e2e=comment-icon]").click()' --state
 
 # 2. 滚动后提取当前渲染的评论，不保证覆盖全部评论
-dsb --id 2026100901 js '@scroll_and_extract.js' --out comments.json
+dsb --id 2026100901 -e 'return (await browserUse.executeJs(browserUse.args)).data.result' --arg-file body=scroll_and_extract.js --out comments.json
 ```
 
 `scroll_and_extract.js` 脚本模板：
@@ -113,13 +113,13 @@ async () => {
 ### 步骤 4：进入目标用户主页并发送私信确认需求
 ```bash
 # 1. 跳转到用户主页
-dsb --id 2026100901 run go_to_url -p url='<用户主页URL>'
+dsb --id 2026100901 -e 'await page.goto(browserUse.args.url)' --arg 'url=<用户主页URL>'
 
 # 2. 唤起私信窗口并注入文本
-dsb --id 2026100901 js '@send_dm.js'
+dsb --id 2026100901 -e 'await browserUse.executeJs(browserUse.args)' --arg-file body=send_dm.js
 
 # 3. 敲回车完成发送
-dsb --id 2026100901 run send_keys -p keys=Enter
+dsb --id 2026100901 -e 'await page.keyboard.press("Enter")'
 ```
 
 `send_dm.js` 脚本模板：

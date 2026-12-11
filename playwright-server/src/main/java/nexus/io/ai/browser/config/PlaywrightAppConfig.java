@@ -5,6 +5,7 @@ import nexus.io.ai.browser.actions.registry.CommandTable;
 import nexus.io.ai.browser.actions.registry.RecipeStore;
 import nexus.io.ai.browser.handler.CommandTraceLog;
 import nexus.io.ai.browser.handler.PlaywrightHandler;
+import nexus.io.ai.browser.handler.CommandAccessInterceptor;
 import nexus.io.ai.browser.handler.PlaywrightHealthHandler;
 import nexus.io.ai.browser.json.JsonResponses;
 import nexus.io.ai.browser.service.BrowserChoice;
@@ -28,6 +29,7 @@ public class PlaywrightAppConfig implements BootConfiguration {
     TioBootServer me = TioBootServer.me();
     HttpRequestRouter r = me.getRequestRouter();
     if (r != null) {
+      CommandAccessInterceptor.install(me);
       // 截图与可交互结构化文本:data/<id>/<seq>.png|.txt
       r.add("/data/**", new HttpFileDataHandler(false));
       PlaywrightHealthHandler health = new PlaywrightHealthHandler();

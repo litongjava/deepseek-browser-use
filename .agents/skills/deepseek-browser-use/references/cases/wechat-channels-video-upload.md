@@ -23,7 +23,7 @@
 
 ```bash
 dsb --id 5001 start --browser chrome --headful     # 有头必须：登录要人扫码
-dsb --id 5001 run go_to_url -p url=https://channels.weixin.qq.com/platform
+dsb --id 5001 -e 'await page.goto("https://channels.weixin.qq.com/platform")'
 ```
 
 会被重定向到 `login.html`。
@@ -34,15 +34,14 @@ dsb --id 5001 run go_to_url -p url=https://channels.weixin.qq.com/platform
 **反复显示「加载失败，点击重试」**（点重试也没用）。`includeFrames=true` 读它里面是 **0 个元素**。
 
 ```bash
-dsb --id 5001 run list_frames       # 会看到 frame 1 = open.weixin.qq.com/connect/qrconnect?...
+dsb --id 5001 -e 'return await browserUse.listFrames()'
 ```
 
 **正解：绕过那个 iframe，直接在新页签打开 qrconnect 的 URL**（同一个 URL，独立打开就能渲染二维码）：
 
 ```bash
 # 从 list_frames 抄出完整 URL，然后：
-dsb --id 5001 run new_tab
-dsb --id 5001 run go_to_url -p url="https://open.weixin.qq.com/connect/qrconnect?appid=...&redirect_uri=...&login_type=jssdk&style=white"
+dsb --id 5001 -e 'await browserUse.newTab({url:browserUse.args.url})' --arg 'url=https://open.weixin.qq.com/connect/qrconnect?appid=...&redirect_uri=...&login_type=jssdk&style=white'
 ```
 
 新页签里二维码就出来了：`img.js_qrcode_img` 的 `src` 形如
@@ -52,7 +51,7 @@ dsb --id 5001 run go_to_url -p url="https://open.weixin.qq.com/connect/qrconnect
 
 ```bash
 # 路径 A（人在机器旁）：把窗口带到最前直接扫
-dsb --id 5001 run bring_to_front
+dsb --id 5001 -e 'await browserUse.bringToFront()'
 
 # 路径 B（人不在旁边）：下载二维码图，用 SendUserFile 发给人
 curl -s -o qr.png "https://open.weixin.qq.com/connect/qrcode/<token>"
@@ -65,14 +64,13 @@ curl -s -o qr.png "https://open.weixin.qq.com/connect/qrcode/<token>"
 
 ```bash
 # 直接去平台首页验证登录态，不要傻等回调页
-dsb --id 5001 run go_to_url -p url=https://channels.weixin.qq.com/platform
-dsb --id 5001 state --full     # 出现「切换视频号 / 首页 / 内容管理 / 设置」+ 账号名 = 登录成功
+dsb --id 5001 -e 'await page.goto("https://channels.weixin.qq.com/platform")' --state # 核对账号名和内容管理入口
 ```
 
 ### 4. 发表页：表单在跨域子 frame 里，但 **frame 参数不要传**
 
 ```bash
-dsb --id 5001 run go_to_url -p url=https://channels.weixin.qq.com/platform/post/create
+dsb --id 5001 -e 'await page.goto("https://channels.weixin.qq.com/platform/post/create")'
 ```
 
 `list_frames` 会看到两个 frame：
@@ -96,10 +94,7 @@ dsb --id 5001 run go_to_url -p url=https://channels.weixin.qq.com/platform/post/
 所以「上传」是第一步，其余字段都要在上传之后填。
 
 ```bash
-dsb --id 5001 run upload_file \
-  -p selector="input[type=file]" \
-  -p path="<视频绝对路径>.mp4" \
-  -p timeoutMs=180000
+dsb --id 5001 -e 'await browserUse.uploadFile({selector:"input[type=file]",path:browserUse.args.path,timeoutMs:180000})' --arg 'path=<视频绝对路径>.mp4'
 ```
 
 回执里 `matched=1`（**不要传 `frame`**）。上传后页面出现 `<video>`，**`duration` 与源文件一致**
@@ -107,7 +102,7 @@ dsb --id 5001 run upload_file \
 
 ```bash
 # 轮询上传进度（把探针脚本放进 get_config 的 jsDir，再用 bodyFile 调）
-dsb --id 5001 run execute_js -p frame=1 -p bodyFile=probe_prog.js --select data.result
+dsb --id 5001 -e 'return (await browserUse.executeJs({frame:"1",bodyFile:"probe_prog.js"})).data.result'
 # 脚本读 document.body.innerText 里的 N% / 取消上传 / 封面预览
 ```
 
@@ -116,16 +111,13 @@ dsb --id 5001 run execute_js -p frame=1 -p bodyFile=probe_prog.js --select data.
 描述是 `contenteditable` 的 `.input-editor`（placeholder 是「添加描述」）：
 
 ```bash
-dsb --id 5001 run input_text_by_selector \
-  -p selector=".input-editor" \
-  --params '@desc.json'      # {"selector":".input-editor","text":"..."}  （不传 frame！）
+dsb --id 5001 -e 'await browserUse.inputTextBySelector(browserUse.args.field)' --arg-file field=desc.json # {"selector":".input-editor","text":"..."}
 ```
 
 回读确认：
 
 ```bash
-dsb --id 5001 run execute_js -p frame=1 \
-  -p bodyFile=probe_readback.js --select data.result
+dsb --id 5001 -e 'return (await browserUse.executeJs({frame:"1",bodyFile:"probe_readback.js"})).data.result'
 # 读 .input-editor 的 innerText 长度与首尾
 ```
 
@@ -158,7 +150,7 @@ b.id = 'dsb-publish-btn';
 ```
 
 ```bash
-dsb --id 5001 run mouse_click_by_selector -p selector="#dsb-publish-btn"
+dsb --id 5001 -e 'await browserUse.mouseClickBySelector({selector:"#dsb-publish-btn"})'
 ```
 
 **点完的回执很可能是 `changed:false` / `effective:false`——这不代表没提交。** 判断成功的唯一
@@ -167,8 +159,7 @@ dsb --id 5001 run mouse_click_by_selector -p selector="#dsb-publish-btn"
 ### 10. 回读确认（视频号**没有公开视频链接**）
 
 ```bash
-dsb --id 5001 run execute_js -p frame=1 \
-  -p bodyFile=probe_verify.js --select data.result
+dsb --id 5001 -e 'return (await browserUse.executeJs({frame:"1",bodyFile:"probe_verify.js"})).data.result'
 ```
 
 判据：

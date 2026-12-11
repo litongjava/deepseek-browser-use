@@ -325,16 +325,18 @@ func TestAttachAndCloseAndroidForwardLifecycle(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(body), `"method":"close"`) {
+		request, err := DecodeJSON(string(body)); if err != nil { t.Error(err); return }
+		if objStr(request,"method") == "close" {
 			io.WriteString(w, `{"ok":true,"code":1,"data":{"mode":"external-cdp","hostRetained":true}}`)
 			return
 		}
-		io.WriteString(w, attachOKEnvelope)
+		if objStr(request,"method") != "run_script" || !strings.Contains(objStr(objGet(request,"params"),"code"), "browserUse.attach") { t.Errorf("unexpected start request: %s",body) }
+		io.WriteString(w, `{"ok":true,"data":{"result":{"ok":true}}}`)
 	}))
 	defer server.Close()
 
 	// 1. attach saves forward mapping
-	args, err := parseArgs([]string{"--id", "2001", "--base-url", server.URL, "--no-auto-start", "--no-record", "attach", "--adb", "7c326b3e", "--package", "com.miwang.app.bug001qa"})
+	args, err := parseArgs([]string{"--id", "2001", "--base-url", server.URL, "--no-auto-start", "--no-record", "start", "--adb", "7c326b3e", "--package", "com.miwang.app.bug001qa"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -189,7 +189,7 @@ public final class CommandSchema {
       if (names.size() != 1) { errors.add(path + " requires one command and optional expect"); continue; }
       String method = names.get(0);
       Object args = step.get(method);
-      if ("commands".equals(method)) { errors.add(path + ".commands cannot be nested"); }
+      if ("commands".equals(method) || "run_script".equals(method)) { errors.add(path + "." + method + " cannot be nested"); }
       else if (args != null && !(args instanceof JSONObject)) { errors.add(path + "." + method + " must be an object"); }
       else { errors.addAll(validate(method, (JSONObject) args, path + "." + method)); }
       if (step.get("expect") instanceof JSONObject expect) { expectation(expect, path + ".expect", errors); }

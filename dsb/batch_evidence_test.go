@@ -42,67 +42,12 @@ func TestJobRecordingDoesNotReExposeSensitiveResult(t *testing.T) {
 	}
 }
 
-func TestBatchAndJobOutputPreserveFailure(t *testing.T) {
+func TestBatchMigrationReadsFileWithoutClient(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "steps.json")
 	os.WriteFile(source, []byte(`[{"get_title":{}}]`), 0600)
-	for _, argv := range [][]string{{"batch", source}, {"job", "j"}, {"batch", source, "--async", "--wait"}, {"job", "j", "--wait"}} {
-		args, err := parseArgs(append(argv, "--out", filepath.Join(dir, "result.txt")))
-		if err != nil {
-			t.Fatal(err)
-		}
-		output := &strings.Builder{}
-		p := NewPrinter(args)
-		p.Out = output
-		p.ErrOut = &strings.Builder{}
-		client := &stubClient{stubBase{data: ObjOf("jobId", "j", "status", "failed"), okSet: true, ok: false}}
-		var code int
-		if argv[0] == "batch" {
-			code, err = cmdBatch(client, args, p)
-		} else {
-			code, err = cmdJob(client, args, p)
-		}
-		if err != nil || code != ExitBusiness {
-			t.Fatalf("%v: %d %v", argv, code, err)
-		}
-		if strings.TrimSpace(output.String()) == "" {
-			t.Fatalf("expected plain text output on stdout, got empty")
-		}
-	}
-}
-
-type asyncEvidenceClient struct{ stubBase }
-
-func (c *asyncEvidenceClient) WaitJob(jobID string, poll, timeout float64, tick func(*Response)) (*Response, error) {
-	r := &Response{Envelope: ObjOf("ok", true, "data", ObjOf("status", "failed", "steps", numberFromInt(1)))}
-	tick(r)
-	return r, nil
-}
-
-func TestAsyncWaitPrintsPlainTextAndPreservesJobFailureOnExportError(t *testing.T) {
-	dir := t.TempDir()
-	source := filepath.Join(dir, "steps.json")
-	os.WriteFile(source, []byte(`[{"get_title":{}}]`), 0600)
-	for _, destination := range []string{filepath.Join(dir, "result.txt"), dir} {
-		args, err := parseArgs([]string{"batch", source, "--async", "--wait", "--out", destination})
-		if err != nil {
-			t.Fatal(err)
-		}
-		stdout, stderr := &strings.Builder{}, &strings.Builder{}
-		printer := NewPrinter(args)
-		printer.Out = stdout
-		printer.ErrOut = stderr
-		client := &asyncEvidenceClient{stubBase{data: ObjOf("jobId", "j", "status", "running")}}
-		code, err := cmdBatch(client, args, printer)
-		if code != ExitBusiness || err != nil {
-			t.Fatalf("code=%d err=%v", code, err)
-		}
-		if destination != dir {
-			if !strings.Contains(stdout.String(), "failed") && !strings.Contains(stdout.String(), "已写入") {
-				t.Fatalf("unexpected stdout: %q", stdout.String())
-			}
-		} else if !strings.Contains(stderr.String(), "Output failed") {
-			t.Fatal(stderr.String())
-		}
-	}
+	a, err := parseArgs([]string{"batch",source}); if err != nil { t.Fatal(err) }
+	var out strings.Builder
+	code, err := migrationHint(a,&Printer{ErrOut:&out})
+	if code != ExitUsage || err != nil || !strings.Contains(out.String(),"get_title") || !strings.Contains(out.String(),"await browserUse.run") { t.Fatal(code,err,out.String()) }
 }

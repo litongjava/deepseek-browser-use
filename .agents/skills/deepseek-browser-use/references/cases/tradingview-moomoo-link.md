@@ -34,8 +34,8 @@ dsb --port 10049 --id 1001 start --browser chrome --headful
 把浏览器窗口带到前台再请人操作：
 
 ```shell
-dsb --port 10049 --id 1001 run bring_to_front --params "{}"
-dsb --port 10049 --id 1001 run request_human_input --params "@human.json"
+dsb --port 10049 --id 1001 -e 'await browserUse.bringToFront()'
+dsb --port 10049 --id 1001 -e 'await browserUse.requestHumanInput(browserUse.args.input)' --arg-file input=human.json
 ```
 
 然后**不要靠人工答复的字段判断是否登录成功**，回读页面自己确认。登录成功的铁证是首屏元素里出现：
@@ -101,7 +101,7 @@ dsb --port 10049 --id 1001 run request_human_input --params "@human.json"
 按文本定位必须给完整标签，否则报「没找到文本为「Orders」的元素」：
 
 ```shell
-dsb --port 10049 --id 1001 run click_element_by_text --params "@click-orders.json"
+dsb --port 10049 --id 1001 -e 'await browserUse.clickElementByText(browserUse.args.target)' --arg-file target=click-orders.json
 ```
 
 ```json
@@ -160,10 +160,7 @@ C  Cerebras Systems Inc.  1D  NASDAQ  O 211.81  H 213.00  L 203.61  C 206.75  +0
 `mouse_up`。按下期间十字线被钉死，图例切换成**光标锁住那一根**自己的 O/H/L/C/Vol。实测：
 
 ```shell
-dsb --port 10049 --id 1003 run mouse_move -p x=990 -p y=280
-dsb --port 10049 --id 1003 run mouse_down -p button=left
-dsb --port 10049 --id 1003 js '@读图例.js' --retry-on-spurious   # 脚本里取 legend 的 innerText
-dsb --port 10049 --id 1003 run mouse_up -p button=left          # 别忘了松手
+dsb --port 10049 --id 1003 -e 'await page.mouse.move(990,280); await page.mouse.down(); try { return await browserUse.executeJs(browserUse.args) } finally {await page.mouse.up()}' --arg-file body=读图例.js
 ```
 
 漏掉 `mouse_up` 会一直按着，之后所有点击都会变成拖拽。另外**不必非按住不可**：鼠标悬停扫过去图例也会跟着变，
@@ -208,8 +205,7 @@ dsb --port 10049 --id 1003 run mouse_up -p button=left          # 别忘了松�
 - 这个站点**没有跨域 iframe**（`list_frames` 只有主 frame），所以不需要 `includeFrames`；交易面板就在顶层文档里。
 - `execute_js` 在这个页面上经常撞 ``SPURIOUS_DISPATCH``（`Object doesn't exist: response@…`）。**实测连点击类命令也会撞**：
   同一个 ``click_element_by_selector`` 一会儿成功、一会儿回 `[SPURIOUS_DISPATCH]`，而页面完全正常。三步处置：
-  ① 先用 `get_page_snapshot` / `get_browser_state` 确认上一次到底生效没有；② 确认没生效就带 `--retry-on-spurious`
-  重发（`dsb run` 与 `dsb js` 都有这个开关）；③ 还不行就退回**按坐标点** —— `execute_js` 取
+  ① 先用 `browserUse.getPageSnapshot()` 或 `browserUse.getBrowserState()` 确认上一次是否生效；② 只有确认未生效才考虑**按坐标点** —— `page.evaluate` 取
   `getBoundingClientRect()` 算中心坐标，`mouse_move` + `mouse_click x y`（不依赖 DOM 节点句柄，实测最稳）。
 - **别迷信「重取快照就能拿到索引」**：这个站点上同一批命令里，`get_browser_state` 报索引可用、
   下一条按索引的命令却回「当前没有页面快照」，说明页面在读取期间发生了结构变更。动作类命令优先用

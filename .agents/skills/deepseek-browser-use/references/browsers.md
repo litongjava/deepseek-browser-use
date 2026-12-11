@@ -6,7 +6,7 @@
 
 > 为什么不再一个任务一份 profile：用户数据目录天生是单例 —— 同一个目录同时只允许一个 Chrome 进程（第二个进程会把命令行交给已有实例然后自己退出），所以「共用一份 profile」和「一个任务一个浏览器」只能二选一。现在的取舍是：**共用浏览器与 profile，页签按任务隔离**。
 >
-> Chrome 136 起不允许在默认用户数据目录上开启远程调试。`RemoteDebuggingAllowed` 允许远程调试不等于解除默认目录限制；不要通过降级浏览器或修改策略尝试绕过。需要独立 profile 时，先用 `dsb profile clone` 离线复制，再用 `dsb start --profile <名称>` 选择副本。复制不保证 Cookie、保存密码或网站登录态可用，必要时由用户重新登录。
+> Chrome 136 起不允许在默认用户数据目录上开启远程调试。不要通过降级浏览器或修改策略尝试绕过。需要独立 profile 时，先用 `browserUse.cloneProfile` 离线复制，再用 `dsb start --profile <名称>` 选择副本。复制不保证登录态可用，必要时由用户重新登录。
 
 默认 `dsb start` 显示窗口；`--headful` 保留兼容，`--headless` 显式无头，两个开关不能同用。协议 `headless` 默认 `false`，批量命令相同。
 
@@ -17,9 +17,8 @@
 ## 通过命令行列举、复制和选择 profile
 
 ```powershell
-dsb profiles
-dsb profile list
-dsb --timeout 900 profile clone --name litongjava --source-user-data-dir "<Chrome User Data>" --source-profile-directory Default
+dsb -e 'return await browserUse.listProfiles()'
+dsb --timeout 900 -e 'return await browserUse.cloneProfile(browserUse.args)' --arg name=litongjava --arg 'sourceUserDataDir=<Chrome User Data>' --arg sourceProfileDirectory=Default
 dsb --id 1001 start --browser chrome --headful --profile litongjava
 # 或指定服务端独立目录；不能与 --profile 混用
 dsb --id 1002 start --headful --user-data-dir "<独立 User Data>" --profile-directory Default
@@ -34,13 +33,13 @@ dsb --id 2001 start --display :1
 # 它不能和别的浏览器并存，默认端口有其他任务时用独立端口
 dsb --port 10050 start --display :1 --ephemeral
 # 删除命名 profile
-dsb profile delete --name litongjava
+dsb -e 'await browserUse.deleteProfile({name:"litongjava"})'
 # 删除某个端口的持久 profile：先停服务，再确认
 dsb --port 10050 server stop
 dsb --port 10050 server wipe-profile --yes
 ```
 
-- `display` 和 `headless` 一样在启动时固定。`dsb tasks` 的 `data.browser` 是主浏览器，`data.sideBrowsers` 列出按显示方式另起的浏览器（`key` 形如 `display::1` 或 `headless`），每个任务的 `headless`、`display` 也在任务行里。
+- `display` 和 `headless` 一样在启动时固定。`browserUse.listTasks()` 的 `data.browser` 是主浏览器，`data.sideBrowsers` 列出按显示方式另起的浏览器，每个任务的 `headless`、`display` 也在任务行里。
 - 另起的浏览器用主 profile 旁边的单独目录，例如 `profile-display-1`，登录状态不和主 profile 共享，需要登录的站点在里面登录一次后会保留。`server wipe-profile` 会一并删除这些目录。
 - 这个浏览器上的最后一个任务关闭后，浏览器和页面照样保留；`close --close-browser` 只关闭这个任务所在的浏览器，不影响另一个浏览器上的任务。
 - 强杀服务（`server stop --keep-browser` 或 `kill -9`）来不及删除临时 profile，它会留在系统临时目录的 `dsb-ephemeral-*` 下，需要手动清理。

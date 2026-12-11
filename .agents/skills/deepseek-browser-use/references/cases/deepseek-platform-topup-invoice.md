@@ -40,7 +40,7 @@
 2. **读接口**（要精确的数字、或要把「充值 / 赠送 / 累计消费」分开时）：
 
    ```
-   dsb --port 10049 --id <ID> js '@余额.js'      # 是子命令 js,不是 run js
+   dsb --port 10049 --id <ID> -e 'return (await browserUse.executeJs(browserUse.args)).data.result' --arg-file body=余额.js
    ```
 
    ```javascript
@@ -64,10 +64,10 @@
 
 ### 2.1 服务
 
-使用 `dsb list_methods` 核实当前服务能力。
+使用 `browserUse.methods()` 核实当前服务能力。
 
 # 第一步永远是这一条:确认手上这份服务有哪些方法
-dsb --port 10049 run list_methods
+dsb --port 10049 -e 'return browserUse.methods()'
 ```
 
 - 连 `list_methods` 都不支持 → 这就是一份落后很多的旧包，**改用与源码一致的 jar 启动**：
@@ -78,7 +78,7 @@ dsb --port 10049 run list_methods
   ```
 
 - 启动脚本的 `/playwright/config` 那一步在老服务上会 404（`get_config` 不存在），**不影响启动**：
-  健康检查过了就是起来了，用 `run list_methods` 复核即可。
+  健康检查过了就是起来了，用 `dsb -e 'return browserUse.methods()'` 复核脚本支持。
 
 ### 2.2 登录状态
 
@@ -179,7 +179,7 @@ Amount goes to account 199******49
 `http://localhost:10049/data/<id>/shot-N.png` 更好用，用户点开就能看）；② 让人看已经带到最前的浏览器窗口。
 
 ```
-dsb --port 10049 --id <ID> run request_human_input --params '@tmp\hr-pay.json'
+dsb --port 10049 --id <ID> -e 'await browserUse.requestHumanInput(browserUse.args.request)' --arg-file request=tmp/hr-pay.json
 ```
 
 `hr-pay.json` 里传 `selector: "canvas"` 让服务端把二维码一起截下来（回执里有 `imageUrl`），
@@ -308,7 +308,7 @@ dsb --port 10049 --id <ID> run request_human_input --params '@tmp\hr-pay.json'
    ```
 
    ```
-   dsb --port 10049 --id <ID> run get_browser_state --params '@tmp\state-expand.json'
+   dsb --port 10049 --id <ID> -e 'return await browserUse.getBrowserState(browserUse.args.options)' --arg-file options=tmp/state-expand.json
    ```
 
    （`state-expand.json` = `{"viewportExpansion": 1500, "highlight": false}`）
@@ -355,7 +355,7 @@ PDF, OFD, and XML formats will be available for download in the email.
 2. **接口请求体**（证明税号/邮箱真的发出去了——UI 里看不到税号）：
 
    ```
-   dsb --port 10049 --id <ID> run get_requests -p filter=fapiao
+   dsb --port 10049 --id <ID> -e 'return await browserUse.requests({filter:"fapiao"})'
    ```
 
    实测拿到 `POST https://platform.deepseek.com/api/v0/fapiao/apply`，请求体：
@@ -368,7 +368,7 @@ PDF, OFD, and XML formats will be available for download in the email.
 3. **接口响应**：用回执里的 `requestId` 取响应体（`get_response_body` 是**回看**，跳页也读得到）：
 
    ```
-   dsb --port 10049 --id <ID> run get_response_body -p requestId=<requestId>
+   dsb --port 10049 --id <ID> -e 'return await browserUse.getResponseBody(browserUse.args)' --arg 'requestId=<requestId>' --sensitive
    ```
 
    ```

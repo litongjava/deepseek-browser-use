@@ -57,6 +57,8 @@ public class CommandTable {
   private static final Map<String, Executor> TABLE = new LinkedHashMap<>();
 
   static {
+    put("run_script", "code:string! args:object state:boolean failureScreenshot:boolean timeoutMs:integer", (svc, id, a) ->
+        RespBodyVo.fail("run_script requires a top-level command controller"));
     put("attach", "endpoint:string! targetId:string url:string", (svc, id, a) -> svc.attach(id, reqStr(a, "endpoint"), a.getString("targetId"), a.getString("url"), false));
     put("targets", "endpoint:string!", (svc, id, a) -> svc.attach(id, reqStr(a, "endpoint"), null, null, true));
     put("get_diagnostics", "", (svc, id, a) -> RespBodyVo.ok(CommandControl.diagnostics(id)));
@@ -630,7 +632,7 @@ public class CommandTable {
   }
 
   /** 标准 Levenshtein 距离 */
-  private static int distance(String left, String right) {
+  public static int distance(String left, String right) {
     int[] previous = new int[right.length() + 1];
     int[] current = new int[right.length() + 1];
     for (int j = 0; j <= right.length(); j++) {

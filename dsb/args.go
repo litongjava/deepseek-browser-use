@@ -63,7 +63,8 @@ var commandHelp = map[string]string{
 	"shutdown":     "关掉所有任务与共享浏览器",
 	"run":          "执行一条命令",
 	"batch":        "批量执行命令(数组 JSON,默认读标准输入)",
-	"script":       "在客户端用 QuickJS 执行有分支的多步操作，输出返回值的 JSON",
+	"script":       "Send a script to the bound server task; print its return value",
+	"version":      "Show the client version",
 	"job":          "查/等异步任务",
 	"upload":       "把文件送到服务端暂存区",
 	"uploads":      "列出暂存文件;--delete 删一个",
@@ -146,6 +147,7 @@ var subcommandSpecs = map[string][]argSpec{
 		{names: []string{"--url"}, dest: "target_url", takesValue: true, help: "Exact target URL"},
 	},
 	"cancel":       {{names: []string{"command_id"}, dest: "command_id", metavar: "COMMAND_ID", help: "Command ID from diagnose (not task ID or job ID)"}},
+	"diagnose":     {{names: []string{"--cancel"}, dest: "command_id", takesValue: true, metavar: "COMMAND_ID", help: "Cancel the identified command without waiting for the task lock"}},
 	"history": {
 		{names: []string{"--method"}, dest: "method", takesValue: true, metavar: "METHOD",
 			help: "只列这个方法的记录,例如 click_element_by_index"},
@@ -168,6 +170,11 @@ var subcommandSpecs = map[string][]argSpec{
 		{names: []string{"--source-profile-directory"}, dest: "source_profile_directory", takesValue: true, metavar: "NAME", help: "源 profile 子目录(默认 Default);复制不保证登录态有效"},
 	},
 	"start": {
+		{names: []string{"--list-targets"}, dest: "list_targets", help: "List Android WebViews without attaching; requires --adb and --package"},
+		{names: []string{"--adb"}, dest: "adb", takesValue: true, metavar: "SERIAL", help: "Forward an Android WebView for this task"},
+		{names: []string{"--package"}, dest: "package", takesValue: true, metavar: "PACKAGE", help: "Android app to attach"},
+		{names: []string{"--target-id"}, dest: "target_id", takesValue: true},
+		{names: []string{"--url"}, dest: "target_url", takesValue: true},
 		{names: []string{"--profile"}, dest: "profile", takesValue: true, metavar: "NAME", help: "使用已存在的具名 Chrome profile;不存在时失败,不回退"},
 		{names: []string{"--user-data-dir"}, dest: "user_data_dir", takesValue: true, metavar: "PATH", help: "服务端上的 Chrome User Data 目录;不能与 --profile 混用"},
 		{names: []string{"--profile-directory"}, dest: "profile_directory", takesValue: true, metavar: "NAME", help: "Chrome profile 子目录;需要 --user-data-dir"},
@@ -217,8 +224,12 @@ var subcommandSpecs = map[string][]argSpec{
 			metavar: "MAX_DURATION_MS", help: "整批的总时长上限"},
 	},
 	"script": {
+		{names: []string{"-e"}, dest: "inline", takesValue: true, metavar: "CODE", help: "Execute inline source instead of a file"},
+		{names: []string{"--state"}, dest: "script_state", help: "Append compact final page state"},
+		{names: []string{"--failure-screenshot"}, dest: "failure_screenshot", help: "Request a target screenshot if a locator fails"},
 		{names: []string{"file"}, dest: "file", metavar: "FILE|-", help: "QuickJS 脚本文件，或 - 读标准输入"},
-		{names: []string{"--arg"}, dest: "var", takesValue: true, repeatable: true, metavar: "K=V", help: "设置 dsb.args 的字段，可重复"},
+		{names: []string{"--arg"}, dest: "var", takesValue: true, repeatable: true, metavar: "K=V", help: "Set browserUse.args fields (repeatable)"},
+		{names: []string{"--arg-file"}, dest: "arg_files", takesValue: true, repeatable: true, metavar: "K=FILE", help: "Read a UTF-8 argument from a local file (JSON or text)"},
 		{names: []string{"--out"}, dest: "out", takesValue: true, metavar: "FILE", help: "保存完整脚本返回值的 JSON"},
 		{names: []string{"--sensitive"}, dest: "sensitive", help: "对每一步的自动留档启用敏感数据保护"},
 	},
@@ -231,6 +242,8 @@ var subcommandSpecs = map[string][]argSpec{
 			help: "等任务的上限秒数(默认 600)"},
 	},
 	"upload": {
+		{names: []string{"--list"}, dest: "list_uploads", help: "List server-side staged uploads"},
+		{names: []string{"--delete"}, dest: "delete", takesValue:true, metavar:"FILENAME", help:"Remove a staged upload"},
 		{names: []string{"file"}, dest: "file", metavar: "FILE", help: "要上传的本地文件"},
 		{names: []string{"--filename"}, dest: "filename", takesValue: true, metavar: "FILENAME",
 			help: "服务端保存成什么名字(默认用本地文件名)"},
@@ -297,15 +310,19 @@ var requiredPositionals = map[string][]string{
 	"run":     {"method"},
 	"cancel":  {"command_id"},
 	"job":     {"job_id"},
-	"upload":  {"file"},
 	"js":      {"script"},
-	"script":  {"file"},
 	"server":  {"action"},
 	"profile": {"action"},
 }
 
 // Args 是解析结果。指针字段的 nil 表示「命令行没给」,留给环境变量或内置默认值接管。
 type Args struct {
+	ListUploads                                   bool
+	ListTargets                                   bool
+	Inline                                        *string
+	ArgFiles                                      []string
+	ScriptState                                   bool
+	FailureScreenshot                             bool
 	Markdown                                      *string
 	Endpoint, TargetID, TargetURL, Precondition   *string
 	AdbSerial, AndroidPackage                     *string
@@ -526,6 +543,10 @@ func parseArgs(argv []string) (*Args, error) {
 
 	for position := 0; position < len(argv); position++ {
 		token := argv[position]
+		if !noMoreOptions && token == "-e" && args.Command == "" {
+			args.Command = "script"
+			subIndex = newSpecIndex(specsFor("script"))
+		}
 
 		if !noMoreOptions && token == "--" {
 			noMoreOptions = true
@@ -650,7 +671,7 @@ func parseArgs(argv []string) (*Args, error) {
 	if args.Command == "" {
 		if len(positionals) > 0 {
 			return nil, usageErrorf("argument command: invalid choice: %s (choose from %s)",
-				pyRepr(positionals[0]), quotedList(commandNames))
+				pyRepr(positionals[0]), quotedList(publicCommands))
 		}
 		return nil, usageErrorf("the following arguments are required: command")
 	}
@@ -685,7 +706,7 @@ func parseArgs(argv []string) (*Args, error) {
 			seen[alias] = true
 		}
 	}
-	if args.Command == "attach" || args.Command == "targets" {
+	if args.Command == "attach" || args.Command == "targets" || (args.Command == "start" && (args.ListTargets || args.AdbSerial != nil || args.AndroidPackage != nil || args.TargetURL != nil || args.TargetID != nil)) {
 		hasEndpoint := args.Endpoint != nil && *args.Endpoint != ""
 		hasAdb := args.AdbSerial != nil && *args.AdbSerial != ""
 		hasPkg := args.AndroidPackage != nil && *args.AndroidPackage != ""
@@ -816,6 +837,9 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 	}
 
 	args.BaseURL = readString("base_url")
+	if v := readString("command_id"); v != nil {
+		args.CommandID = v
+	}
 	args.Host = readString("host")
 	args.Session = readString("session")
 	args.RecordDir = readString("record_dir")
@@ -846,10 +870,24 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 	args.CommandTimeoutMs = readString("command_timeout_ms")
 
 	args.Sensitive = flags["sensitive"]
+	args.Inline = readString("inline")
+	args.ScriptState = flags["script_state"]
+	if args.Command == "script" && (args.File == nil) == (args.Inline == nil) {
+		return usageErrorf("script requires exactly one file, -, or -e CODE")
+	}
 	args.WaitUntil = readString("wait_until")
 	args.Out = readString("out")
 	args.Grep = readString("grep")
 	args.Delete = readString("delete")
+	args.ListUploads = flags["list_uploads"]
+	args.ListTargets = flags["list_targets"]
+	args.FailureScreenshot = flags["failure_screenshot"]
+	if args.Command == "upload" {
+		count := 0
+		if args.File != nil { count++ }; if args.Delete != nil { count++ }; if args.ListUploads { count++ }
+		if count != 1 { return usageErrorf("upload requires a file, --list, or --delete FILENAME") }
+		if v := readString("filename"); v != nil { args.Filename = v }
+	}
 	args.RepoDir = readString("repo_dir")
 	args.Jar = readString("jar")
 	args.Engine = readString("engine")
@@ -895,6 +933,7 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 		args.Timeout = parsed
 	}
 	args.Var = repeated["var"]
+	args.ArgFiles = repeated["arg_files"]
 	args.Param = repeated["param"]
 	if args.Limit, err = readInt("limit"); err != nil {
 		return err

@@ -61,7 +61,7 @@
 
 ### 坑 5：截图熔断（视频自动播放）——纯文本回退
 - **现象**：打开视频页报 ``CAPTURE_FAILED``，随后 `capture: stage: circuit-open`。
-- **规范**：**不要依赖截图判断页面**，一律走 `dsb state --text-only` 或 `dsb js` 抓 DOM。熔断只影响截图留档，导航/JS/点击完全不受影响。
+- **规范**：用 `browserUse.getBrowserState()` 或 `page.evaluate` 读 DOM。熔断只影响截图留档，导航/JS/点击不受影响。
 - 采集评论的脚本本身不需要截图，忽略熔断日志继续跑即可。
 
 ### 坑 6：话题页偶发「没有找到合适结果」
@@ -82,7 +82,7 @@
 ### 步骤 1：起浏览器并登录
 ```bash
 dsb --id 20261009 start --browser chrome --headful
-dsb --id 20261009 run go_to_url -p url='https://www.kuaishou.com'
+dsb --id 20261009 -e 'await page.goto("https://www.kuaishou.com")'
 ```
 登录按钮为 `.sidebar-login-button`；点开后弹出二维码弹窗，用 `request_human_input` 提示用户扫码；登录成功后 `document.querySelector('.sidebar-login-button')` 变 null，cookie 含 ``userId``。
 
@@ -92,14 +92,14 @@ dsb --id 20261009 run go_to_url -p url='https://www.kuaishou.com'
 
 ### 步骤 3：进详情页并冻结播放
 ```bash
-dsb --id 20261009 run go_to_url -p url='https://www.kuaishou.com/short-video/<ID>'
-dsb --id 20261009 js "() => { const v=document.querySelector('video'); if(v){v.pause();v.loop=true;} return document.title; }"
+dsb --id 20261009 -e 'await page.goto(browserUse.args.url)' --arg 'url=https://www.kuaishou.com/short-video/<ID>'
+dsb --id 20261009 -e 'return await page.evaluate(() => { const v=document.querySelector("video"); if(v){v.pause();v.loop=true;} return document.title })'
 ```
 
 ### 步骤 4：滚动穿透 + 结构化提取评论
 模板为本文件同目录的 `kuaishou-research/scripts/harvest_comments.js`。先按技能目录解析为绝对路径，再传给 dsb；不要假定当前工作目录是仓库根目录：
 ```bash
-dsb --id 20261009 js '@<技能目录>/references/cases/kuaishou-research/scripts/harvest_comments.js' --retry-on-spurious --select data.result --out out.json
+dsb --id 20261009 -e 'return (await browserUse.executeJs(browserUse.args)).data.result' --arg-file 'body=<技能目录>/references/cases/kuaishou-research/scripts/harvest_comments.js' --out out.json
 ```
 脚本逻辑：先向上找可滚动祖先、滚两轮（含回顶），再用「时间戳行 → 下一行内容」配对提取，跳过 ``取消/发送/查看更多回复`` 与纯数字点赞数。
 

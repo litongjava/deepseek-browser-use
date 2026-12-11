@@ -6,9 +6,9 @@
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
-| `id` | 是 | 任务 ID |
+| 任务 ID（信封字段） | 是 | 由宿主或 CLI 绑定，不放入脚本方法参数 |
 | `highlight` | 否 | 是否在页面上画高亮框，默认 `false`；关闭时仍分配索引，读取前清理旧高亮及其监听器 |
-| `screenshot` | 否 | 显式请求本次截图，默认关闭；CLI 为 `state --screenshot` |
+| `screenshot` | 否 | 显式请求本次截图，默认关闭；例如 `await browserUse.getBrowserState({screenshot:true})` |
 | `viewportExpansion` | 否 | 视口外扩像素，默认 `0`；想一次拿到首屏之外的更多元素就调大（例如 `1000`） |
 | `includeElements` | 否 | 是否在 `data.elements` 里内联元素清单，默认 `true` |
 | `maxElements` | 否 | 内联条数上限，默认 200 |

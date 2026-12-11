@@ -28,14 +28,13 @@
 
 ```shell
 dsb --port 10049 --id 1001 start --browser chrome --headful
-dsb --port 10049 --id 1001 run go_to_url -p url=https://example.com
-dsb --port 10049 --id 1001 state --text-only           # 打开页面后读状态
-dsb --port 10049 --id 1001 run click_element_by_index -p index=0
+dsb --port 10049 --id 1001 -e 'await page.goto("https://example.com")' --state
+dsb --port 10049 --id 1001 -e 'await browserUse.clickElementByIndex({index:0})'
 dsb --port 10049 --id 1001 close
 ```
 
 > 要看裸 HTTP 的原始报文，读追踪日志（`logs/trace/`，见本文末）里那对请求 / 响应 JSON；
-> 要复现别人给的一整封请求体，存成文件用 `--params '@文件.json'` 或 `batch 文件.json` 喂进去。
+> 已有请求体可用 `--arg-file req=request.json` 读取；核对任务和方法后，在脚本中使用 `browserUse.args.req.params`。
 
 ## 响应格式
 
@@ -127,7 +126,7 @@ HTTP 请求信封可选 `responseMode: "compact"`，不传仍保持完整响应�
 
 ## 截图与可交互结构化文本（data/<id>/）
 
-默认只留结构化文本；截图需 `get_browser_state` 的 `screenshot:true`、CLI `state --screenshot` 或显式截图命令。只有显式设置 `browser.capture.enabled=true` 才恢复动作自动截图。文件位于 `data/<id>/`：
+默认只留结构化文本；截图需 `get_browser_state` 的 `screenshot:true` 或显式截图方法。只有显式设置 `browser.capture.enabled=true` 才恢复动作自动截图。文件位于 `data/<id>/`：
 
 | 时机 | 产物 |
 | --- | --- |

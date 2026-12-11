@@ -282,6 +282,7 @@ static final Set<String> SPURIOUS_VERIFIABLE = CommandFlags.namesWith(CommandFla
       "click_element_by_selector", "click_element_by_text", "click_element_by_role", "hover_and_click");
 
   static boolean retrySafeFor(String method, JSONObject params) {
+    if (CommandControl.current() != null && CommandControl.current().script != null) { return false; }
     if (SPURIOUS_RETRY_SAFE.contains(method)) {
       return true;
     }
@@ -361,6 +362,9 @@ static final Set<String> SPURIOUS_VERIFIABLE = CommandFlags.namesWith(CommandFla
       return run(id, method, params);
     }
     if ("commands".equals(method) && params != null && Boolean.TRUE.equals(params.getBoolean("async"))) {
+      if (CommandControl.current() != null && CommandControl.current().script != null) {
+        return RespBodyVo.fail(400, "A script cannot spawn a detached command job");
+      }
       if (id == null) { return RespBodyVo.fail(400, "Async commands require id"); }
       JSONObject jobParams = new JSONObject(params);
       jobParams.remove("async");
@@ -503,7 +507,28 @@ static final Set<String> SPURIOUS_VERIFIABLE = CommandFlags.namesWith(CommandFla
   // 而命令表本身看起来完全正常。改成 CommandSpec 派生之前,这条不变式必须先立起来。
 static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag.LONG_RUNNING);
 
+  RespBodyVo executeScriptStep(ScriptSession owner, Long id, String method, JSONObject params) {
+    CommandControl control = CommandControl.current();
+    if (control == null || !control.owns(id, owner) || "run_script".equals(method)) {
+      return RespBodyVo.fail(403, "Script step does not own this task");
+    }
+    CommandControl.checkpoint("script-dispatch");
+    // The outer controller already holds this task. Reuse validation, observation and timeout handling,
+    // but do not try to acquire a second exclusive command slot for the same task.
+    return execute(id, method, params);
+  }
+
   private RespBodyVo runBounded(Long id, String method, JSONObject params) {
+    if ("run_script".equals(method)) {
+      CommandControl control = CommandControl.current();
+      long timeout = params.getLongValue("timeoutMs", 300000);
+      if (id == null || timeout < 1 || timeout > 900000 || control == null || !control.isScriptCommand() || control.script != null) {
+        return RespBodyVo.fail(400, "run_script requires a task, timeoutMs 1..900000, and cannot be nested");
+      }
+      ScriptSession script = new ScriptSession(this, svc, id, params);
+      control.script = script;
+      return script.journal(awaitWithLimit(timeout, method, script::execute));
+    }
     long limit = LONG_RUNNING.contains(method)
         ? PlaywrightService.commandHardTimeoutMs()
         : PlaywrightService.commandTimeoutMs();
@@ -1304,6 +1329,8 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
 
     for (int i = 0; i < commands.size(); i++) {
       CommandControl.checkpoint("batch-step");
+      CommandControl owner = CommandControl.current();
+      if (owner != null && owner.script != null) { owner.script.reserve(); }
       // 异步任务的取消是协作式的:在每一步之间生效,不会把已经发出的那一步打断
       if (jobId != null && JobRegistry.cancelRequested(jobId)) {
         stopReason = "cancelled";

@@ -26,7 +26,7 @@
 
 ```bash
 dsb --id 3001 start --browser chrome --headful
-dsb --id 3001 run go_to_url -p url=https://member.bilibili.com/platform/upload/video/frame
+dsb --id 3001 -e 'await page.goto("https://member.bilibili.com/platform/upload/video/frame")'
 ```
 
 有头（`--headful`）**是必须的**:登录要人扫码。
@@ -42,10 +42,10 @@ dsb --id 3001 run go_to_url -p url=https://member.bilibili.com/platform/upload/v
 
 ```bash
 # 路径 A(推荐):人就在机器旁 —— 把窗口带到最前,让他直接扫
-dsb --id 3001 run bring_to_front
+dsb --id 3001 -e 'await browserUse.bringToFront()'
 
 # 路径 B(人不在机器旁):把二维码**抠出来存成文件**,再用 /data/** 静态路由给人看
-dsb --id 3001 js "() => document.querySelector('.login-scan__qrcode img').src"
+dsb --id 3001 -e 'return await page.locator(".login-scan__qrcode img").getAttribute("src")' --sensitive
 # 把回执里的 base64 落成 data/<id>/bili-qr.png,然后给人这个地址:
 #   http://localhost:10049/data/<id>/bili-qr.png
 ```
@@ -56,7 +56,7 @@ dsb --id 3001 js "() => document.querySelector('.login-scan__qrcode img').src"
 **怎么确认真的登录了**——别看页面变没变,看控制台:
 
 ```bash
-dsb --id 3001 run get_page_snapshot -p includeConsole=true --json
+dsb --id 3001 -e 'return await browserUse.getPageSnapshot({includeConsole:true})'
 # 日志里出现「手机端扫码成功，等待确认」→「登录成功, 即将跳转」就是成了
 ```
 
@@ -91,7 +91,7 @@ dsb --id 3001 run get_page_snapshot -p includeConsole=true --json
 
 ```bash
 # 一行读出稿件卡片与视频项的状态
-dsb --id 3001 js "() => JSON.stringify({tasks:[...document.querySelectorAll('.task-list-content-item')].map(e=>({title:(e.querySelector('.task-title-text')||{}).innerText,status:(e.querySelector('.task-status .text')||{}).innerText})),files:[...document.querySelectorAll('.file-item .title-text')].map(e=>e.getAttribute('title'))})"
+dsb --id 3001 -e 'return await page.evaluate(()=>({tasks:[...document.querySelectorAll(".task-list-content-item")].map(e=>({title:e.querySelector(".task-title-text")?.innerText,status:e.querySelector(".task-status .text")?.innerText})),files:[...document.querySelectorAll(".file-item .title-text")].map(e=>e.title)}))'
 ```
 
 ### 5. 填标题与简介
@@ -127,7 +127,7 @@ dsb --id 3001 js "() => JSON.stringify({tasks:[...document.querySelectorAll('.ta
 # 2) 按 title 属性点选项（下拉项在 .drop-list-v2-item，title 就是分区名）
 {"click_element_by_selector": {"selector": ".video-human-type .drop-list-v2-item[title='科技数码']"}}
 # 3) 回读确认
-dsb --id 3001 js "() => document.querySelector('.video-human-type .select-item-cont').innerText"
+dsb --id 3001 -e 'return await page.locator(".video-human-type .select-item-cont").innerText()'
 ```
 
 **第 2 步的回执很可能是 `changed:false` + `coveredBy: div.header`(提示说「被遮挡物吃掉了」),
@@ -153,7 +153,7 @@ dsb --id 3001 js "() => document.querySelector('.video-human-type .select-item-c
 3. **标签可能未落库且无错误提示**，但不能据一次失败推断关键词被禁止（`DeepSeek` 后续曾成功）。每次加一条并回读标签及输入框，再决定是否修改或重试：
 
 ```bash
-dsb --id 3001 js "() => JSON.stringify({tags:[...document.querySelectorAll('.tag-pre-wrp .label-item-v2-content')].map(e=>e.innerText.trim()),hint:(document.querySelector('.tag-last-wrp')||{}).innerText})"
+dsb --id 3001 -e 'return await page.evaluate(()=>({tags:[...document.querySelectorAll(".tag-pre-wrp .label-item-v2-content")].map(e=>e.innerText.trim()),hint:document.querySelector(".tag-last-wrp")?.innerText}))'
 ```
 
 ### 8. 创作声明（必填,加了就不能改）
@@ -191,7 +191,7 @@ ffmpeg -y -v error -ss 292 -i "<视频>.mp4" -frames:v 1 cover.png
 # 3) 点「完成」（注意：它是个 div，不是 <button>）
 {"click_element_by_selector": {"selector": ".cover-editor-content-right-bottom .button.submit"}}
 # 4) 回读：coverEmpty 变成 false 才算设上
-dsb --id 3001 js "() => JSON.stringify({coverEmpty: !!document.querySelector('.cover .cover-empty')})"
+dsb --id 3001 -e 'return {coverEmpty:await page.locator(".cover .cover-empty").count()>0}'
 ```
 
 上传成功后回执里会出现 `blob:` 预览,页面文案变成「双比例同步改动」——**4:3 与 16:9 两个比例由
@@ -204,7 +204,7 @@ dsb --id 3001 js "() => JSON.stringify({coverEmpty: !!document.querySelector('.c
 ### 10. 提交前对一遍,再点「立即投稿」
 
 ```bash
-dsb --id 3001 js "() => JSON.stringify({title:(document.querySelector('input[placeholder=\"请输入稿件标题\"]')||{}).value,zone:(document.querySelector('.video-human-type .select-item-cont')||{}).innerText,tags:[...document.querySelectorAll('.tag-pre-wrp .label-item-v2-content')].map(e=>e.innerText.trim()),statement:(document.querySelector('.bcc-select-input-inner')||{}).value,coverEmpty:!!document.querySelector('.cover .cover-empty'),files:[...document.querySelectorAll('.file-item .title-text')].map(e=>e.getAttribute('title'))})"
+dsb --id 3001 -e 'return await page.evaluate(()=>({title:document.querySelector("input[placeholder=请输入稿件标题]")?.value,zone:document.querySelector(".video-human-type .select-item-cont")?.innerText,tags:[...document.querySelectorAll(".tag-pre-wrp .label-item-v2-content")].map(e=>e.innerText.trim()),statement:document.querySelector(".bcc-select-input-inner")?.value,coverEmpty:!!document.querySelector(".cover .cover-empty"),files:[...document.querySelectorAll(".file-item .title-text")].map(e=>e.title)}))'
 ```
 
 立即投稿是 `span.submit-add`（`存草稿` 是 `span.submit-draft`）:
@@ -218,12 +218,12 @@ dsb --id 3001 js "() => JSON.stringify({title:(document.querySelector('input[pla
 
 ```bash
 # 成不成看这句文案
-dsb --id 3001 js "() => document.body.innerText.replace(/\s+/g,' ').slice(0,200)"
+dsb --id 3001 -e 'return await page.evaluate(()=>document.body.innerText.replace(/\s+/g," ").slice(0,200))'
 # 「稿件投递成功 … 立即加热 查看进度 再投一个」= 提交成功
 
 # 再到稿件管理页回读（拿 BV 号）
-dsb --id 3001 run go_to_url -p url=https://member.bilibili.com/platform/upload-manager/article
-dsb --id 3001 js "() => JSON.stringify([...document.querySelectorAll('a[href*=\"/video/BV\"]')].map(a=>({href:a.getAttribute('href'),text:a.innerText.trim()})))"
+dsb --id 3001 -e 'await page.goto("https://member.bilibili.com/platform/upload-manager/article")'
+dsb --id 3001 -e 'return await page.evaluate(()=>Array.from(document.links).filter(a=>a.href.includes("/video/BV")).map(a=>({href:a.href,text:a.innerText.trim()})))'
 ```
 
 稿件管理页列表第一行就是刚投的稿件:标题、时长、时间,链接形如
@@ -246,7 +246,7 @@ dsb --id 3001 js "() => JSON.stringify([...document.querySelectorAll('a[href*=\"
 
 一次会话里把「填值 + 回车」拼成 12 条命令的批量,跑在中途页面整页重建,客户端侧直接看不到结果。
 **小步走**:一个字段一次调用、加完回读;批量的条目越多,一次页面重渲染吞掉的越多。
-长批次用 `dsb --id <id> batch cmds.json --async --wait`,别让它撞 HTTP 超时。
+长脚本用 `dsb script check.js --timeout 600`，观察业务结果后再决定是否继续。
 
 ## 四、收尾
 

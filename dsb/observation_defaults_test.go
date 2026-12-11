@@ -13,10 +13,7 @@ func TestObservationOptionsWireContract(t *testing.T) {
 		argv []string
 		want string
 	}{
-		{[]string{"state", "--text-only"}, `{"highlight":false,"screenshot":false,"includeElements":false}`},
-		{[]string{"state", "--highlight", "--screenshot"}, `{"highlight":true,"screenshot":true,"includeElements":true}`},
 		{[]string{"close", "--close-browser"}, `{"closeBrowser":true}`},
-		{[]string{"run", "go_to_url", "-p", "url=https://example.com", "--wait-until", "commit"}, `{"url":"https://example.com","waitUntil":"commit"}`},
 	} {
 		t.Run(tc.argv[0]+tc.want, func(t *testing.T) {
 			calls := 0

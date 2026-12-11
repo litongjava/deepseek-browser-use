@@ -35,7 +35,7 @@ func TestCLIResponseModes(t *testing.T) {
 				io.WriteString(w, `{"ok":true,"data":{"path":"data/1/shot.png"}}`)
 			}))
 			defer server.Close()
-			argv := append([]string{"--base-url", server.URL, "--no-record", "--no-auto-start", "run", "screenshot"}, tc.options...)
+			argv := append([]string{"--base-url", server.URL, "--no-record", "--no-auto-start", "-e", "await page.screenshot()"}, tc.options...)
 			if code := run(argv); code != ExitOK || calls != 1 {
 				t.Fatalf("exit=%d calls=%d", code, calls)
 			}

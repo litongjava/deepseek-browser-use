@@ -596,17 +596,9 @@ func TestStartEngineWarningSurvivesFileOutput(t *testing.T) {
 
 // ------------------------------------------------------------------ 用法错的退出码
 
-func TestCommandMisuseHint(t *testing.T) {
-	hint := subcommandMisuseHint([]string{"--port", "10049", "--id", "1001", "run", "js", "@x.js"})
-	if hint == "" || !strings.Contains(hint, "js 是子命令") {
-		t.Errorf("应给出子命令误用提示,得到 %q", hint)
-	}
-	// run start / run close 是正常用法,不该提示
-	if got := subcommandMisuseHint([]string{"run", "start"}); got != "" {
-		t.Errorf("run start 不该提示,得到 %q", got)
-	}
-	if got := subcommandMisuseHint([]string{"run", "go_to_url"}); got != "" {
-		t.Errorf("run go_to_url 不该提示,得到 %q", got)
+func TestRemovedCommandIsNotAHelpTopic(t *testing.T) {
+	if code := run([]string{"help", "js"}); code != ExitUsage {
+		t.Fatalf("obsolete help topic: exit %d, want %d", code, ExitUsage)
 	}
 }
 
