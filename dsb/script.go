@@ -60,6 +60,12 @@ func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
 		return 0, err
 	}
 	data := response.Data()
+	artifacts := asArray(objGet(data, "artifacts"))
+	for _, artifact := range artifacts {
+		if !args.Sensitive {
+			fmt.Fprintf(out.ErrOut, "artifact %s (%s bytes)\n", objStr(artifact, "path"), pyStr(objGet(artifact, "size")))
+		}
+	}
 	if !response.Ok() {
 		msg := response.Msg()
 		if strings.Contains(msg, "run_script") && (strings.Contains(msg, "unsupported method") || strings.Contains(msg, "不支持") || strings.Contains(msg, "unknown method")) {
@@ -67,8 +73,15 @@ func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
 		} else {
 			printScriptError(out.ErrOut, msg, data, args.Verbose)
 		}
-		return ExitBusiness, nil
 	}
+	if args.DownloadDir != nil {
+		for _, artifact := range artifacts {
+			if err := downloadArtifact(client, *args.DownloadDir, artifact); err != nil {
+				return 0, fmt.Errorf("download artifact: %w (script already ran; do not replay)", err)
+			}
+		}
+	}
+	if !response.Ok() { return ExitBusiness, nil }
 	for _, line := range asArray(objGet(data, "logs")) {
 		fmt.Fprintln(out.ErrOut, pyStr(line))
 	}

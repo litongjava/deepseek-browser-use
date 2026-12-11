@@ -33,14 +33,14 @@ Local evidence only (no browser request): last, history, report
 Browser actions run inside the server. Discover bindings with:
   dsb -e 'return browserUse.help()' --raw
 
-Global options: --base-url URL, --timeout SEC, --summary, --raw, --select EXPR,
+Global options (before or after the command): --id ID, --base-url URL, --timeout SEC, --summary, --raw, --select EXPR,
                 --out FILE, --sensitive, --no-record, --help, --version
 Exit: 0 success; 1 transport/protocol; 2 server/script error; 3 usage.
 `
 	}
 	if !publicCommand(command) { return "Unknown help topic\n" }
 	if command == "script" {
-		return "dsb script <file|-> | dsb script -e CODE | dsb -e CODE\n  --arg K=V, --arg-file K=FILE (repeatable), --state, --failure-screenshot, --timeout SEC, --out FILE, --select EXPR, --raw, --summary, --sensitive\n"
+		return "dsb script <file|-> | dsb script -e CODE | dsb -e CODE\n  --arg K=V, --arg-file K=FILE (repeatable), --state, --failure-screenshot, --download-dir DIR, --timeout SEC, --out FILE, --select EXPR, --raw, --summary, --sensitive\n"
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b,"dsb %s\n",command)

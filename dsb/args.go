@@ -96,6 +96,8 @@ func commonSpecs() []argSpec {
 			help: "最终记录目录(不追加 session; 默认 logs/agent/<会话>)"},
 		{names: []string{"--no-record"}, dest: "no_record",
 			help: "不把请求与响应写到本地"},
+		{names: []string{"--sensitive"}, dest: "sensitive", help: "Suppress sensitive command evidence"},
+		{names: []string{"--out"}, dest: "out", takesValue: true, metavar: "FILE", help: "Write the result to a client file"},
 		{names: []string{"--no-auto-start"}, dest: "no_auto_start",
 			help: "连不上服务时不自动拉起后端(默认会自动拉起,见 `dsb server --help`)"},
 		{names: []string{"--select"}, dest: "select", takesValue: true, metavar: "PATH",
@@ -121,8 +123,6 @@ func commonSpecs() []argSpec {
 // outputSwitches 是 --out / --grep 两个输出开关(挂给特定子命令)。
 func outputSwitches() []argSpec {
 	return []argSpec{
-		{names: []string{"--out"}, dest: "out", takesValue: true, metavar: "FILE",
-			help: "把纯文本响应写进文件，标准输出只留一行提示"},
 		{names: []string{"--grep"}, dest: "grep", takesValue: true, metavar: "REGEX",
 			help: "只打印纯文本响应中匹配该正则的行，并附一行「共 N 行、命中 M 行」"},
 	}
@@ -194,7 +194,6 @@ var subcommandSpecs = map[string][]argSpec{
 		{names: []string{"--expect"}, dest: "expect", takesValue: true, metavar: "JSON", help: "Business assertion JSON or @file; accepts js, equals/contains/truthy, timeoutMs"},
 		{names: []string{"--readback"}, dest: "readback", takesValue: true, metavar: "JS", help: "Read-only JavaScript expression or @file evaluated after the action"},
 		{names: []string{"--command-timeout-ms"}, dest: "command_timeout_ms", takesValue: true, metavar: "MS", help: "Server command deadline, 1..900000 milliseconds; distinct from HTTP --timeout"},
-		{names: []string{"--sensitive"}, dest: "sensitive", help: "Suppress automatic recording of this command payload and result"},
 		{names: []string{"--expect-popup"}, dest: "expect_popup", help: "点击后等待新页签并切换过去;等不到时报 POPUP_NOT_OPENED,不要重复点击"},
 		{names: []string{"--popup-timeout-ms"}, dest: "popup_timeout_ms", takesValue: true, metavar: "MS", help: "等新页签的时长,0..120000 毫秒;配合 --expect-popup 时默认 10000"},
 		{names: []string{"--wait-until"}, dest: "wait_until", takesValue: true, metavar: "STAGE", help: "导航等待阶段:commit/domcontentloaded/load/networkidle"},
@@ -230,8 +229,7 @@ var subcommandSpecs = map[string][]argSpec{
 		{names: []string{"file"}, dest: "file", metavar: "FILE|-", help: "QuickJS 脚本文件，或 - 读标准输入"},
 		{names: []string{"--arg"}, dest: "var", takesValue: true, repeatable: true, metavar: "K=V", help: "Set browserUse.args fields (repeatable)"},
 		{names: []string{"--arg-file"}, dest: "arg_files", takesValue: true, repeatable: true, metavar: "K=FILE", help: "Read a UTF-8 argument from a local file (JSON or text)"},
-		{names: []string{"--out"}, dest: "out", takesValue: true, metavar: "FILE", help: "保存完整脚本返回值的 JSON"},
-		{names: []string{"--sensitive"}, dest: "sensitive", help: "对每一步的自动留档启用敏感数据保护"},
+		{names: []string{"--download-dir"}, dest: "download_dir", takesValue: true, metavar: "DIR", help: "Copy this run's screenshots and PDFs to a client directory"},
 	},
 	"job": {
 		{names: []string{"job_id"}, dest: "job_id", metavar: "JOB_ID", help: "异步任务 ID"},
@@ -323,6 +321,7 @@ type Args struct {
 	ArgFiles                                      []string
 	ScriptState                                   bool
 	FailureScreenshot                             bool
+	DownloadDir                                   *string
 	Markdown                                      *string
 	Endpoint, TargetID, TargetURL, Precondition   *string
 	AdbSerial, AndroidPackage                     *string
@@ -877,6 +876,7 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 	}
 	args.WaitUntil = readString("wait_until")
 	args.Out = readString("out")
+	args.DownloadDir = readString("download_dir")
 	args.Grep = readString("grep")
 	args.Delete = readString("delete")
 	args.ListUploads = flags["list_uploads"]

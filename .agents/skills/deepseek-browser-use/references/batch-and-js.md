@@ -11,6 +11,8 @@ return await page.evaluate(() => document.querySelector('main')?.innerText);
 
 用 `dsb script inspect.js --arg url=https://example.org --arg expected=Example`。提交或付费前需要授权；不要用页面脚本绕开可见页面上的限制。
 
-用 `dsb -e 'return browserUse.help("playwright")' --raw` 查询当前后端实际暴露的成员。`page.on/once/off` 支持 console、request、response、dialog 和 download；监听器随脚本结束而移除。`page.pdf()`、`page.screenshot()` 返回任务目录里的文件路径，`setInputFiles` 使用暂存文件或内存文件内容。
+用 `dsb -e 'return browserUse.help("playwright")' --raw` 查询当前后端实际暴露的成员。`page.on/once/off` 支持 console、request、response、dialog 和 download；监听器随脚本结束而移除。定位、断言、URL 匹配可以用正则，例如 `page.getByRole('button',{name:/保存/i})`。Java 桥接支持 `i`、`m`、`s` 标志。`page.waitForTimeout(ms)` 最多等脚本的剩余时间；整段脚本默认 300 秒，用 `--timeout SEC` 调整。
+
+`dsb -e 'return await page.locator("main").screenshot({path:"shots/main.png"})' --download-dir ./evidence` 返回服务端绝对路径 `path`、任务内路径 `relativePath`、字节数 `size` 和 `sha256`。可省略文件名自动命名；只接受任务目录下的相对路径，不接受绝对路径、`..` 或链接。同名旧图保留，新图另取唯一文件名，以回执为准。`--download-dir` 通过 HTTP 把本次脚本产生的截图和 PDF 按 `relativePath` 复制到客户端并核对大小和 SHA-256，不覆盖客户端已有文件。`page.pdf()` 的返回值仍是路径字符串。`setInputFiles` 使用暂存文件或内存文件内容。
 
 失败回执先显示错误码、步骤和方法，再显示每步参数与耗时。不确定动作是否完成时先观察，不要重放。密码框输入和凭据字段会遮盖；脚本文本包含其他敏感值时使用 `--sensitive`。排查耗时才加 `--verbose`。
