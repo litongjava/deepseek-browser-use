@@ -103,4 +103,10 @@ func printHelp(command string) {
 		fmt.Fprintln(writer, "After a --select error, use dsb last without --select to inspect the complete recorded response.")
 		fmt.Fprintln(writer, "A command with --no-record creates no new record. last may show an older response.")
 	}
+	if command == "script" {
+		fmt.Fprintln(writer, "Examples: dsb script check.js --arg expected=Inbox; dsb script - --timeout 10")
+		fmt.Fprintln(writer, "await dsb.run(method, params) and dsb.state(opts) return envelopes; await dsb.js(code) returns the page value.")
+		fmt.Fprintln(writer, "Use dsb.args, dsb.log(...), await dsb.sleep(ms). Return JSON or leave a final expression; --select starts at that value.")
+		fmt.Fprintln(writer, "Total --timeout in seconds (default 300); 200 steps; 32 MiB JS heap. Errors exit 2 with step number. No automatic retries.")
+	}
 }

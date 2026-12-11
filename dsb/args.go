@@ -36,7 +36,7 @@ type argSpec struct {
 //
 // start / close 既是子命令**也是**服务端方法名,不能一律当成误用(见 subcommandMisuseHint)。
 var commandNames = []string{"report", "attach", "targets", "health", "methods", "list_methods", "config", "tasks", "last", "history", "recipes", "start", "close",
-	"diagnose", "cancel", "profiles", "profile", "shutdown", "run", "batch", "job", "upload", "uploads", "state", "js", "selftest", "server"}
+	"diagnose", "cancel", "profiles", "profile", "shutdown", "run", "batch", "script", "job", "upload", "uploads", "state", "js", "selftest", "server"}
 
 // These subcommands are also valid server methods when used with run.
 var subcommandAlsoMethod = map[string]bool{"start": true, "close": true, "list_methods": true}
@@ -63,6 +63,7 @@ var commandHelp = map[string]string{
 	"shutdown":     "关掉所有任务与共享浏览器",
 	"run":          "执行一条命令",
 	"batch":        "批量执行命令(数组 JSON,默认读标准输入)",
+	"script":       "在客户端用 QuickJS 执行有分支的多步操作，输出返回值的 JSON",
 	"job":          "查/等异步任务",
 	"upload":       "把文件送到服务端暂存区",
 	"uploads":      "列出暂存文件;--delete 删一个",
@@ -215,6 +216,12 @@ var subcommandSpecs = map[string][]argSpec{
 		{names: []string{"--max-duration-ms"}, dest: "max_duration_ms", takesValue: true,
 			metavar: "MAX_DURATION_MS", help: "整批的总时长上限"},
 	},
+	"script": {
+		{names: []string{"file"}, dest: "file", metavar: "FILE|-", help: "QuickJS 脚本文件，或 - 读标准输入"},
+		{names: []string{"--arg"}, dest: "var", takesValue: true, repeatable: true, metavar: "K=V", help: "设置 dsb.args 的字段，可重复"},
+		{names: []string{"--out"}, dest: "out", takesValue: true, metavar: "FILE", help: "保存完整脚本返回值的 JSON"},
+		{names: []string{"--sensitive"}, dest: "sensitive", help: "对每一步的自动留档启用敏感数据保护"},
+	},
 	"job": {
 		{names: []string{"job_id"}, dest: "job_id", metavar: "JOB_ID", help: "异步任务 ID"},
 		{names: []string{"--wait"}, dest: "wait", help: "轮询到任务结束"},
@@ -292,6 +299,7 @@ var requiredPositionals = map[string][]string{
 	"job":     {"job_id"},
 	"upload":  {"file"},
 	"js":      {"script"},
+	"script":  {"file"},
 	"server":  {"action"},
 	"profile": {"action"},
 }

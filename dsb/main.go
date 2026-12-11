@@ -115,6 +115,8 @@ func dispatch(client *Client, args *Args, out *Printer) (int, error) {
 		return cmdRun(client, args, out)
 	case "batch":
 		return cmdBatch(client, args, out)
+	case "script":
+		return cmdScript(client, args, out)
 	case "job":
 		return cmdJob(client, args, out)
 	case "upload":

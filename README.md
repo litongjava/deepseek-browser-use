@@ -151,6 +151,7 @@ CLI 参数、输出筛选和后端管理见 [dsb 文档](dsb/README.md)；站点
 | `dsb state --screenshot` | 获取页面状态并截图 |
 | `dsb js '@query.js'` | 从文件执行页面 JavaScript |
 | `dsb batch commands.json --async --wait` | 执行并等待异步批次 |
+| [`dsb script check.js --arg k=v`](docs/dsb-script.md) | 在客户端按页面状态分支、循环，一次 CLI 调用返回 JSON |
 | `dsb diagnose` | 查看活动或最近命令的诊断 |
 | `dsb last` | 读取本地已记录的响应，不重新执行动作 |
 | `dsb server status` / `dsb server logs` | 查看后端状态与日志 |

@@ -70,6 +70,7 @@ dsb --id 1001 close                           # 关掉任务
 | `close [--close-browser]` / `shutdown` | 默认结束任务，最后一个任务保留浏览器和页面；`--close-browser` 显式关闭（其他任务存在时拒绝）；`shutdown` 关闭所有任务与浏览器 |
 | `run <method> [-p k=v] [--params @文件] [--wait-until STAGE]` | 发一条命令；导航等待可选 commit/domcontentloaded/load/networkidle，默认 domcontentloaded；带别名容错:`press_key` 会自动映射成 `send_keys`(`key` 与 `keys` 参数通用) |
 | `batch [文件\|-] [--async] [--wait] [--keep-going] [--stop-on-expect-failure]` | 批量命令(数组 JSON,默认读标准输入) |
+| [`script <文件\|-> [--arg k=v]`](../docs/dsb-script.md) | 在客户端用 QuickJS 串行调用后端，按中间结果分支或循环。stdout 默认输出返回值的 JSON，`--timeout` 控制脚本总时限。 |
 | `job <jobId> [--wait]` | 查/等异步批次 |
 | `diagnose` / `cancel <commandId>` | 读取活动/最近命令诊断，或请求取消指定命令；不占用浏览器事件循环 |
 | `recipes [--run 名字] [--var k=v]` | 列配方 / 跑配方(显式点名才跑) |
