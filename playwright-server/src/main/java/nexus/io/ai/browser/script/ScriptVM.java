@@ -93,7 +93,14 @@ public final class ScriptVM {
         .filter(s -> s.length()<=128).limit(1024).map(s -> java.util.Map.entry(s,CommandTable.distance(key,s)))
         .sorted(Comparator.comparingInt(java.util.Map.Entry::getValue)).limit(3).map(java.util.Map.Entry::getKey).toList());
   }
-  public static synchronized void warm() {
+  /** Exercise first-use parser, Promise jobs and JSON callbacks before accepting a real task. */
+  public static void prime() {
+    JSONObject input=JSONObject.of("code","await browserUse.log('ready'); return 1");
+    JSONObject sample=execute(input,ignored -> JSONObject.of("ok",true));
+    if (!sample.getBooleanValue("ok") || sample.getIntValue("result")!=1) { throw new IllegalStateException("Script runtime startup check failed"); }
+    System.getLogger(ScriptVM.class.getName()).log(System.Logger.Level.INFO,"Script VM startup (ms): {0}",sample.getJSONObject("vm"));
+  }
+  private static synchronized void warm() {
     if (spare==null) { spare=CompletableFuture.supplyAsync(Slot::new); }
   }
   private static synchronized CompletableFuture<Slot> take() {

@@ -9,7 +9,7 @@ public class PlaywrightApp {
 
   public static void main(String[] args) {
     configureListener(args);
-    ScriptVM.warm();
+    ScriptVM.prime();
     TioApplication.run(PlaywrightApp.class, new PlaywrightAppConfig(), args);
   }
 
