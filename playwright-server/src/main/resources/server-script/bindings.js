@@ -1,4 +1,4 @@
-function installBindings(input, hostStep) {
+function installBindings(input, hostStep, suggest) {
   const handlers = new Map();
   let handling = false;
   const finish = reply => {
@@ -13,9 +13,12 @@ function installBindings(input, hostStep) {
     return (async () => {
       let failure;
       while (reply.event) {
-        handling = true;
+        handling = !reply.event.listener;
         let decision = {action:'abort'};
-        try { decision = await handlers.get(reply.event.id)(reply.event.request); }
+        try {
+          const value = await handlers.get(reply.event.id)(reply.event.listener ? reply.event.value : reply.event.request);
+          decision = reply.event.listener ? {} : value;
+        }
         catch(e) { failure = e; }
         finally { handling = false; }
         reply = send({kind:'callback',params:decision});
@@ -25,23 +28,14 @@ function installBindings(input, hostStep) {
     })();
   };
   const aliases = new Map();
-  const distance = (a, b) => {
-    let prev = Array.from({length: b.length + 1}, (_, i) => i);
-    for (let i = 0; i < a.length; i++) {
-      const next = [i + 1];
-      for (let j = 0; j < b.length; j++) next.push(Math.min(prev[j+1]+1, next[j]+1, prev[j]+(a[i] !== b[j])));
-      prev = next;
-    }
-    return prev[b.length];
-  };
   const missing = (key, names) => {
     key = String(key).slice(0, 80);
-    const near = [...names].sort((a,b) => distance(key,a) - distance(key,b)).slice(0,3);
-    throw new Error(`Unknown browserUse member: ${key}; did you mean ${near.join(', ')}?`);
+    const near = suggest(JSON.stringify({key,names:[...names]}));
+    throw new Error(`Unknown browserUse member: ${key}; did you mean ${near}?`);
   };
   const run = (method, params = {}) => invoke('registry', aliases.get(method) ?? method, params);
   const api = Object.assign(Object.create(null), {args: input.args ?? {}, run,
-    methods: () => input.schema, help: method => method == null ? input.declarations :
+    methods: () => input.schema, help: method => method == null ? input.declarations : method==='playwright' ? input.members :
       input.types[aliases.get(method) ?? missing(method, aliases.keys())],
     requests: filter => run('get_requests', typeof filter === 'string' ? {filter} : filter).data.requests,
     log: (...values) => invoke('log', 'browserUse.log', {values})});

@@ -1,101 +1,99 @@
 package nexus.io.ai.browser.script;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import com.alibaba.fastjson2.JSONArray;
-import com.alibaba.fastjson2.JSONObject;
+import com.alibaba.fastjson2.*;
 import com.microsoft.playwright.*;
-import com.microsoft.playwright.assertions.LocatorAssertions;
-import com.microsoft.playwright.assertions.PageAssertions;
-import nexus.io.ai.browser.service.PlaywrightService;
+import com.microsoft.playwright.assertions.*;
+import java.util.*;
+import java.util.function.*;
 
-/** All guest-callable names are allowlisted, including locator construction. */
+/** A handle table lives exactly as long as one script. The root follows the task's active tab. */
 public final class PlaywrightCall {
-  static final List<String> FACTORIES = List.of("locator", "frameLocator", "getByRole", "getByText", "getByLabel",
-      "getByPlaceholder", "getByTestId", "first", "last", "nth", "filter");
-  static final Map<String, List<String>> METHODS = Map.of(
-      "locator", List.of("click", "dblclick", "fill", "type", "press", "check", "uncheck", "selectOption", "hover",
-          "textContent", "innerText", "inputValue", "getAttribute", "isVisible", "isEnabled", "count", "waitFor"),
-      "page", List.of("goto", "reload", "goBack", "waitForURL", "waitForLoadState", "title", "url", "content", "screenshot", "evaluate"),
-      "keyboard", List.of("press", "type", "insertText", "down", "up"), "mouse", List.of("click", "dblclick", "down", "up", "move", "wheel"),
-      "expect", List.of("toBeVisible", "toBeHidden", "toHaveText", "toContainText", "toHaveValue", "toHaveCount", "toHaveURL", "toHaveTitle"));
-  private final Page page;
+  private final Supplier<Page> current;
+  private final Predicate<Page> owns;
   private final long task;
-  public PlaywrightCall(Page page, long task) { this.page = page; this.task = task; }
-
-  Object resolve(JSONArray chain) {
-    Object node = page;
-    if (chain == null || chain.size() > 64) { throw new IllegalArgumentException("Invalid locator chain"); }
-    for (int i = 0; i < chain.size(); i++) {
-      JSONObject link = chain.getJSONObject(i);
-      String name = link.getString("name");
-      if (!FACTORIES.contains(name)) { throw unsupported(name, FACTORIES); }
-      Class<?> api = node instanceof Page ? Page.class : node instanceof FrameLocator ? FrameLocator.class : Locator.class;
-      node = PlaywrightArguments.invoke(this, node, api, name, link.getJSONArray("args"));
-    }
-    return node;
+  private final List<Object> handles = new ArrayList<>();
+  private final IdentityHashMap<Object,Integer> ids = new IdentityHashMap<>();
+  private final Set<Object> decisions=Collections.newSetFromMap(new IdentityHashMap<>());
+  void finishCallback(Object value) {
+    if (decisions.remove(value)) { return; }
+    if (value instanceof Dialog d) { d.dismiss(); }
+    if (value instanceof Route r) { r.abort(); throw new IllegalArgumentException("Route callback did not provide a decision"); }
   }
-
-  public Object execute(String method, JSONObject params) {
-    String[] parts = method.split("\\.", 2);
-    if (parts.length != 2 || !METHODS.getOrDefault(parts[0], List.of()).contains(parts[1])) {
-      throw unsupported(method, METHODS.getOrDefault(parts[0], List.of()));
+  void dispatched(Object target,String method) {
+    if (target instanceof Route && Set.of("fulfill","resume","abort","fallback").contains(method) || target instanceof Dialog && Set.of("accept","dismiss").contains(method)) {
+      decisions.add(target);
     }
-    String name = parts[1];
-    JSONArray args = params.getJSONArray("args"), chain = params.getJSONArray("chain");
-    if ("page.screenshot".equals(method)) { return screenshot(args); }
-    Object node = resolve(chain);
-    Object receiver = switch (parts[0]) {
-      case "expect" -> node instanceof Locator loc ? assertThat(loc) : assertThat(page);
-      case "keyboard" -> page.keyboard(); case "mouse" -> page.mouse(); default -> node;
-    };
-    Class<?> api = switch (parts[0]) {
-      case "locator" -> Locator.class; case "keyboard" -> Keyboard.class; case "mouse" -> Mouse.class;
-      case "expect" -> node instanceof Locator ? LocatorAssertions.class : PageAssertions.class;
-      default -> Page.class;
-    };
-    String javaName = switch (name) {
-      case "goto" -> "navigate"; case "toBeVisible" -> "isVisible"; case "toBeHidden" -> "isHidden";
-      case "toContainText" -> "containsText"; default -> name.startsWith("toHave") ? "has"+name.substring(6) : name;
-    };
-    Object value = PlaywrightArguments.invoke(this, receiver, api, javaName, args);
-    if (value instanceof Response resp) { return JSONObject.of("url",resp.url(),"status",resp.status(),"headers",resp.headers()); }
+  }
+  public PlaywrightCall(Supplier<Page> current, Predicate<Page> owns, long task) {
+    this.current=current; this.owns=owns; this.task=task;
+  }
+  private Class<?> api(Object obj) {
+    return PlaywrightSurface.APIS.stream().filter(c -> c.isInstance(obj)).findFirst().orElse(null);
+  }
+  Object handle(int id) {
+    if (id < 1 || id > handles.size()) { throw new IllegalArgumentException("Expired script handle"); }
+    return handles.get(id-1);
+  }
+  JSONObject ref(Object obj) {
+    if (obj instanceof Page p && !owns.test(p)) { throw new IllegalArgumentException("Page belongs to another task"); }
+    int id = ids.computeIfAbsent(obj,k -> {
+      if (handles.size() >= 4096) { throw new IllegalStateException("Script handle limit exceeded"); }
+      handles.add(k); return handles.size();
+    });
+    return JSONObject.of("$pw",id,"kind",PlaywrightSurface.group(api(obj)));
+  }
+  private Object pack(Object value) {
+    if (value instanceof List<?> list) { return list.stream().map(this::pack).toList(); }
+    if (value instanceof Map<?,?> map) {
+      JSONObject entries=new JSONObject(); map.forEach((key,v)->entries.put(key.toString(),pack(v)));
+      return JSONObject.of("$map",entries);
+    }
+    if (value==Void.TYPE) { return JSONObject.of("$void",true); }
+    if (api(value) != null) { return ref(value); }
     return value;
   }
-
-  /** Best-effort evidence; never change the target or retry the failed action. */
-  public String failureScreenshot(JSONArray chain) {
-    if (chain == null || chain.isEmpty()) { return null; }
-    try {
-      if (!(resolve(chain) instanceof Locator target) || target.count() != 1 || !target.isVisible()) { return null; }
-      Path dir = Files.createDirectories(PlaywrightService.dataDir(task));
-      Path output = dir.resolve("failed-" + UUID.randomUUID() + ".png");
-      Files.write(output, target.screenshot(new Locator.ScreenshotOptions().setTimeout(500)), StandardOpenOption.CREATE_NEW);
-      return output.toString();
-    } catch (IOException | RuntimeException unavailable) { return null; }
+  public Object receiver(String group,int id) {
+    if (id != 0) { return handle(id); }
+    Page page=current.get();
+    return switch(group) {
+      case "context" -> page.context(); case "keyboard" -> page.keyboard(); case "mouse" -> page.mouse(); default -> page;
+    };
   }
-
-  private String screenshot(JSONArray args) {
-    JSONObject opts = args.isEmpty() ? new JSONObject() : args.getJSONObject(0);
-    if (!Set.of("path", "fullPage").containsAll(opts.keySet())) { throw unsupported("screenshot option", List.of("path", "fullPage")); }
-    String name = opts.getString("path");
-    if (name == null) { name = UUID.randomUUID()+".png"; }
-    if (!name.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,120}\\.png")) { throw new IllegalArgumentException("Expected a task-local PNG filename"); }
-    Path path = PlaywrightService.dataDir(task).resolve(name);
-    try {
-      Files.createDirectories(path.getParent());
-      Files.write(path, page.screenshot(new Page.ScreenshotOptions().setFullPage(opts.getBooleanValue("fullPage"))), StandardOpenOption.CREATE_NEW);
-      return path.toString();
-    } catch (IOException e) { throw new IllegalArgumentException("Cannot create task screenshot", e); }
+  public Object execute(String method, JSONObject params) {
+    String[] parts = method.split("\\.",2);
+    String group=parts[0], name=parts[1];
+    Object receiver=receiver(group,params.getIntValue("id"));
+    Class<?> api=api(receiver);
+    JSONArray args=params.getJSONArray("args");
+    if (group.equals("expect") && PlaywrightSurface.EXPECT.contains(name)) {
+      boolean loc=receiver instanceof Locator;
+      String javaName=switch(name) { case "toBeVisible" -> "isVisible"; case "toBeHidden" -> "isHidden";
+        case "toContainText" -> "containsText"; default -> "has"+name.substring(6); };
+      return pack(PlaywrightArguments.invoke(this,loc?assertThat((Locator)receiver):assertThat((Page)receiver),
+          loc?LocatorAssertions.class:PageAssertions.class,javaName,args));
+    }
+    if (api == null || !PlaywrightSurface.group(api).equals(group)) { throw new IllegalArgumentException("Incorrect script receiver: "+group); }
+    if (!PlaywrightSurface.scopeAllows(api,name)) { throw new IllegalArgumentException(method+" affects the shared browser outside this task; use task lifecycle commands"); }
+    if (!PlaywrightSurface.NAMES.get(group).contains(name)) { throw new IllegalArgumentException("Unknown Playwright member: "+method); }
+    if (receiver instanceof BrowserContext ctx && name.equals("pages")) { return pack(ctx.pages().stream().filter(owns).toList()); }
+    if (name.equals("setViewportSize") && args.size()==1) {
+      JSONObject size=args.getJSONObject(0); args=JSONArray.of(size.get("width"),size.get("height"));
+    }
+    if (name.equals("waitForTimeout") && (args.size()!=1 || !(args.get(0) instanceof Number n) || n.doubleValue()<0 || n.doubleValue()>30000)) {
+      throw new IllegalArgumentException("waitForTimeout requires 0..30000 milliseconds");
+    }
+    if (name.equals("pdf") || name.equals("screenshot")) { return ScriptArtifact.capture(this,task,receiver,api,name,args); }
+    if (name.equals("json")) { return pack(JSON.parse((String)PlaywrightArguments.invoke(this,receiver,api,"text",new JSONArray()))); }
+    return pack(PlaywrightArguments.invoke(this,receiver,api,PlaywrightSurface.ALIASES.getOrDefault(name,name),args));
   }
-  static IllegalArgumentException unsupported(String name, List<String> allowed) {
-    return new IllegalArgumentException("Unsupported Playwright API: " + name + "; supported: " + allowed);
+  public String failureScreenshot(Object target) {
+    if (!(target instanceof Locator loc)) { return null; }
+    try {
+      if (loc.count()==1 && loc.isVisible()) {
+        return ScriptArtifact.capture(this,task,loc,Locator.class,"screenshot",JSONArray.of(JSONObject.of("timeout",500)));
+      }
+    } catch (RuntimeException unavailable) { /* Never retry a failed action for evidence. */ }
+    return null;
   }
 }

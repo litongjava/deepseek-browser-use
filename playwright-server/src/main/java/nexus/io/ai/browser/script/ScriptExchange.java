@@ -12,6 +12,7 @@ public final class ScriptExchange {
   private final LinkedBlockingQueue<Call> calls = new LinkedBlockingQueue<>(2);
   private Call active;
   private volatile boolean closed;
+  private Function<JSONObject,JSONObject> dispatch;
 
   private JSONObject fromGuest(JSONObject request) {
     if (closed) { throw new IllegalStateException("Script closed"); }
@@ -30,11 +31,17 @@ public final class ScriptExchange {
     if (active == null || closed) { throw new IllegalStateException("Callback outside a script action"); }
     active.reply.complete(JSONObject.of("event",event));
     active = take();
+    while (event.getBooleanValue("listener") && active.request != null && !"callback".equals(active.request.getString("kind"))) {
+      JSONObject value=dispatch.apply(active.request);
+      active.reply.complete(value);
+      active=take();
+    }
     if (!"callback".equals(active.request.getString("kind"))) { throw new IllegalStateException("Expected a route decision"); }
     return active.request.getJSONObject("params");
   }
 
   public JSONObject run(JSONObject input, Function<JSONObject,JSONObject> execute) {
+    dispatch=execute;
     Thread guest = Thread.ofPlatform().daemon().name("browser-script-quickjs").unstarted(() -> {
       JSONObject result;
       try { result = ScriptVM.execute(input,this::fromGuest); }

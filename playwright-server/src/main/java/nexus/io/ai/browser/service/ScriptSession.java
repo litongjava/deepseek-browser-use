@@ -12,6 +12,8 @@ import nexus.io.ai.browser.script.PlaywrightCall;
 import nexus.io.ai.browser.script.ScriptSchema;
 import nexus.io.ai.browser.script.ScriptExchange;
 import nexus.io.ai.browser.script.ScriptNetwork;
+import nexus.io.ai.browser.script.ScriptEvents;
+import nexus.io.ai.browser.script.ScriptDiagnostic;
 import nexus.io.ai.browser.util.CredentialRedactor;
 import nexus.io.model.body.RespBodyVo;
 
@@ -27,6 +29,9 @@ final class ScriptSession {
   private int spent;
   private final ScriptExchange exchange = new ScriptExchange();
   private ScriptNetwork network;
+  private PlaywrightCall playwright;
+  private ScriptEvents events;
+  private boolean privateState;
 
   synchronized void reserve() {
     if (++spent > 200) { exhausted = true; throw new IllegalStateException("Maximum of 200 steps exceeded"); }
@@ -42,17 +47,23 @@ final class ScriptSession {
     catch (RuntimeException | StackOverflowError fault) {
       result = JSONObject.of("ok", false, "code", "SCRIPT_ERROR", "message", "Script engine stopped: " + fault.getClass().getSimpleName());
     }
-    finally { if (network != null) { network.close(); } }
+    finally {
+      if (events != null) { events.close(); }
+      if (network != null) { network.close(); }
+    }
     boolean ok = result.getBooleanValue("ok") && !exhausted;
-    String message = exhausted ? "Maximum of 200 steps exceeded" : safe(result.getString("message"));
+    String message = exhausted ? "Maximum of 200 steps exceeded" : safe(ScriptDiagnostic.message(result.getString("message")));
     RespBodyVo response = ok ? RespBodyVo.ok() : RespBodyVo.fail(message);
     Kv data = Kv.by("result", result.get("result")).set("logs", logs);
+    data.set("vm",result.get("vm"));
     if (!ok) {
       int index = result.getIntValue("step");
       data.set("errorCode", exhausted ? "STEP_LIMIT" : result.getString("code")).set("failedStep",
-          index > 0 && index <= steps.size() ? steps.get(index - 1) : Kv.by("step", steps.size()+1).set("method", "script").set("message", message));
+          index > 0 && index <= steps.size() ? Kv.by("step",index).set("method",steps.get(index-1).get("method"))
+          : Kv.by("step", steps.size()+1).set("method", "script"));
+      if (result.getString("frame")!=null) { data.set("frame",safe(result.getString("frame"))); }
     }
-    if ((!ok || params.getBooleanValue("state")) && browser.getInstance(id) != null) {
+    if ((!ok || params.getBooleanValue("state")) && !privateState && !params.getBooleanValue("sensitive") && browser.getInstance(id) != null) {
       CommandControl.checkpoint("script-state");
       RespBodyVo state = commands.executeScriptStep(this,id,"get_browser_state",JSONObject.of("includeElements",false,"highlight",false,"screenshot",false));
       if (state.isOk() && state.getData() instanceof Kv s) {
@@ -79,42 +90,62 @@ final class ScriptSession {
     int number = steps.size()+1;
     long start = System.nanoTime();
     Kv entry = Kv.by("method", method).set("step", number).set("params", "[redacted]");
-    active = entry;
+    Kv parent=active;
+    active = entry; steps.add(entry);
     JSONObject reply = new JSONObject();
-    PlaywrightCall playwright = null;
+    Object target=null;
+    boolean hidden=params.getBooleanValue("sensitive") || (args!=null && args.getBooleanValue("sensitive"));
+    boolean privateValue=false;
     try {
       if (args == null || method == null || method.length() > 128) { throw new IllegalArgumentException("Invalid script call"); }
+      if (!"playwright".equals(kind)) { entry.set("params",ScriptDiagnostic.summary(method,args,hidden,false)); }
+      privateState |= hidden;
       if ("log".equals(kind)) { logs.add(safe(args.getString("values"))); }
       else if ("playwright".equals(kind)) {
         BrowserInstance instance = browser.getInstance(id);
         if (instance == null) { throw new IllegalStateException("No page for this task; start or attach first"); }
+        if (method.equals("page.close") && instance.externalBrowser!=null) { throw new IllegalArgumentException("Cannot close an externally owned page; detach the task instead"); }
         CommandControl.dispatch();
-        playwright = new PlaywrightCall(instance.page,id);
-        reply.put("value", playwright.execute(method,args));
+        if (playwright==null) {
+          playwright=new PlaywrightCall(() -> browser.getInstance(id).page,p -> browser.getInstance(id).pages.contains(p),id);
+          events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages);
+        }
+        target=playwright.receiver(method.split("\\.",2)[0],args.getIntValue("id"));
+        privateValue=ScriptDiagnostic.privateInput(method,target,args.getJSONArray("args"));
+        privateState |= privateValue;
+        entry.set("params",ScriptDiagnostic.summary(method,args,hidden,privateValue));
+        if (List.of("page.on","page.once","page.off","page.route","page.unroute").contains(method)) {
+          com.alibaba.fastjson2.JSONArray values=args.getJSONArray("args");
+          events.change((com.microsoft.playwright.Page)target,method.substring(5),values.getString(0),values.getString(1));
+        } else { reply.put("value", playwright.execute(method,args)); }
         CommandControl.actionCompleted();
       } else if ("network".equals(kind)) {
         if (network == null) {
           BrowserInstance instance = browser.getInstance(id);
           if (instance == null) { throw new IllegalStateException("No page for this task"); }
-          network = new ScriptNetwork(() -> instance.page, exchange, () -> browser.ensureRequestRecorder(instance),
+          if (playwright==null) {
+            playwright=new PlaywrightCall(() -> browser.getInstance(id).page,p -> browser.getInstance(id).pages.contains(p),id);
+            events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages);
+          }
+          network = new ScriptNetwork(() -> instance.page, playwright, () -> browser.ensureRequestRecorder(instance),
               r -> PlaywrightService.recordResponse(instance,r).request.getStr("requestId"), this::responseBody);
         }
         reply.put("value",network.apply(method,args));
       } else { registry(method,args,reply); }
       reply.putIfAbsent("ok", true);
     } catch (RuntimeException error) {
-      reply = JSONObject.of("ok",false,"code","SCRIPT_CALL_FAILED","message",safe(error.getMessage()));
-      if (playwright != null && params.getBooleanValue("failureScreenshot") && !params.getBooleanValue("sensitive")) {
+      reply = JSONObject.of("ok",false,"code","SCRIPT_CALL_FAILED","message",hidden || privateValue ? "[redacted]" : safe(ScriptDiagnostic.message(error.getMessage())));
+      if (playwright != null && params.getBooleanValue("failureScreenshot") && !privateState) {
         CommandControl.checkpoint("script-failure-screenshot");
-        String screenshot = playwright.failureScreenshot(args.getJSONArray("chain"));
-        if (screenshot != null) { entry = new Kv().set("method",method).set("step",number).set("params","[redacted]").set("screenshot",screenshot); }
+        String screenshot = playwright.failureScreenshot(target);
+        if (screenshot != null) { entry.set("screenshot",screenshot); }
       }
     }
     reply.put("step",number);
     Kv done = new Kv(); done.putAll(entry);
     done.set("ok",reply.get("ok")).set("ms",(System.nanoTime()-start)/1_000_000);
-    if (!reply.getBooleanValue("ok")) { done.set("code",reply.get("code")).set("message",reply.get("message")); }
-    steps.add(done); active = null;
+    if (!reply.getBooleanValue("ok")) { done.set("code",reply.get("code")); }
+    steps.set(number-1,done); active = parent;
     return reply;
   }
 

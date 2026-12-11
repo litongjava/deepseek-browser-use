@@ -52,6 +52,7 @@ func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
 	params := ObjOf("code", source, "args", vars, "timeoutMs", numberFromInt(int(args.Timeout*1000)), "state", args.ScriptState, "sensitive", args.Sensitive)
 	if args.FailureScreenshot { params.Set("failureScreenshot", true) }
 	client.AutoStart = false
+	if args.Verbose { client.Diagnostics = true }
 	variant := "run_script"
 	if args.Out != nil { variant = "" }
 	response, err := client.Command("run_script", params, nil, args.Timeout+5, variant)
@@ -64,7 +65,7 @@ func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
 		if strings.Contains(msg, "run_script") && (strings.Contains(msg, "unsupported method") || strings.Contains(msg, "不支持") || strings.Contains(msg, "unknown method")) {
 			out.Warn("run_script unavailable: update/restart the server")
 		} else {
-			out.Warn(msg + " " + EncodeJSON(data, encCompact))
+			printScriptError(out.ErrOut, msg, data, args.Verbose)
 		}
 		return ExitBusiness, nil
 	}
@@ -72,6 +73,7 @@ func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
 		fmt.Fprintln(out.ErrOut, pyStr(line))
 	}
 	value := objGet(data, "result")
+	if args.Verbose { scriptDiagnostics(out.ErrOut, data) }
 	if args.ScriptState {
 		value = ObjOf("result", value, "state", objGet(data, "state"))
 	}

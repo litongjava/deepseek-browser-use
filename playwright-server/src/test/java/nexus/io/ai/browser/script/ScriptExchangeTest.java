@@ -17,14 +17,20 @@ public class ScriptExchangeTest {
         return await page.goto('https://fixture.invalid/fixture');
         """);
     JSONObject result=exchange.run(input, request->{
-      if ("route".equals(request.getString("method"))) {return JSONObject.of("ok",true);}
+      String method=request.getString("method");
+      if ("page.route".equals(method)) {return JSONObject.of("ok",true);}
+      if ("route.request".equals(method)) {return JSONObject.of("ok",true,"value",JSONObject.of("$pw",2,"kind","request"));}
+      if ("request.method".equals(method)) {return JSONObject.of("ok",true,"value","GET");}
+      if ("route.fulfill".equals(method)) {
+        JSONObject opts=request.getJSONObject("params").getJSONArray("args").getJSONObject(0);
+        assertEquals(202,opts.getIntValue("status")); assertEquals("{\"seen\":\"GET\"}",opts.getString("body"));
+        return JSONObject.of("ok",true);
+      }
       assertEquals("page.goto",request.getString("method"));
-      JSONObject decision=exchange.callback(JSONObject.of("id",1,"request",JSONObject.of("method","GET")));
-      assertEquals("fulfill",decision.getString("action"));
-      assertEquals(202,decision.getIntValue("status"));
-      return JSONObject.of("ok",true,"value",decision.getString("body"));
+      exchange.callback(JSONObject.of("id","route1","listener",true,"value",JSONObject.of("$pw",1,"kind","route")));
+      return JSONObject.of("ok",true,"value","navigation completed");
     });
     assertTrue(result.toString(),result.getBooleanValue("ok"));
-    assertEquals("{\"seen\":\"GET\"}",result.getString("result"));
+    assertEquals("navigation completed",result.getString("result"));
   }
 }

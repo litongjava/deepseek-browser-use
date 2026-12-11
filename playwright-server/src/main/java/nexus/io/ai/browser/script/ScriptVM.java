@@ -5,9 +5,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.Comparator;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
 import com.alibaba.fastjson2.JSONObject;
+import com.alibaba.fastjson2.JSONWriter;
+import nexus.io.ai.browser.actions.registry.CommandTable;
 import io.roastedroot.quickjs4j.core.Builtins;
 import io.roastedroot.quickjs4j.core.Engine;
 import run.endive.runtime.ByteArrayMemory;
@@ -18,6 +22,7 @@ public final class ScriptVM {
   private static final int MAX_BYTES = 1 << 20;
   private static final int MAX_PAGES = 1024;
   private static volatile byte[] bootstrap;
+  private static CompletableFuture<Slot> spare;
 
   private ScriptVM() {}
 
@@ -31,7 +36,8 @@ public final class ScriptVM {
 
   private static synchronized byte[] bootstrap(Engine engine) {
     if (bootstrap == null) {
-      String source = resource("/META-INF/resources/webjars/acorn/8.15.0/dist/acorn.js") + "\n"
+      String source = "const defaultCatalog="+ScriptSchema.catalog().toJSONString()+";\n"
+          + resource("/META-INF/resources/webjars/acorn/8.15.0/dist/acorn.js") + "\n"
           + resource("/server-script/network.js") + "\n" + resource("/server-script/playwright.js") + "\n" + resource("/server-script/bindings.js")
           + "\n" + resource("/server-script/driver.js");
       int ptr = engine.compile(source);
@@ -53,24 +59,56 @@ public final class ScriptVM {
     return text;
   }
 
-  public static JSONObject execute(JSONObject input, Function<JSONObject, JSONObject> step) {
-    String init = bounded(input.toJSONString());
-    JSONObject[] completed = {null};
-    Builtins bridge = Builtins.builder("scriptHost")
+  /** Standby slots have never run guest code. Used engines are closed, not returned to the pool. */
+  private static final class Slot {
+    String init;
+    JSONObject completed;
+    Function<JSONObject,JSONObject> step;
+    final long start=System.nanoTime();
+    final Engine engine;
+    final int program;
+    final long engineMs, bindingsMs;
+    Slot() {
+      Builtins bridge = Builtins.builder("scriptHost")
         .addVoidToString("input", () -> init)
-        .addStringToString("step", json -> bounded(step.apply(JSONObject.parseObject(bounded(json))).toJSONString()))
+        .addStringToString("suggest", ScriptVM::suggest)
+        .addStringToString("step", json -> bounded(step.apply(JSONObject.parseObject(bounded(json))).toJSONString(JSONWriter.Feature.WriteMapNullValue)))
         .addStringToVoid("complete", json -> {
-          if (completed[0] != null) { throw new IllegalStateException("Script already completed"); }
-          completed[0] = JSONObject.parseObject(bounded(json));
+          if (completed != null) { throw new IllegalStateException("Script already completed"); }
+          completed = JSONObject.parseObject(bounded(json));
         }).build();
-    try (Engine engine = Engine.builder().addBuiltins(bridge).withStdout(new Sink()).withStderr(new Sink())
+      engine=Engine.builder().addBuiltins(bridge).withStdout(new Sink()).withStderr(new Sink())
         .withMemoryFactory(limits -> new ByteArrayMemory(new MemoryLimits(limits.initialPages(),
-            Math.min(MAX_PAGES, limits.maximumPages())))).build()) {
-      byte[] program = bootstrap;
-      if (program == null) { program = bootstrap(engine); }
-      engine.exec(engine.writeCompiled(program));
-      if (completed[0] == null) { throw new IllegalStateException("Unsettled script Promise"); }
-      return completed[0];
+            Math.min(MAX_PAGES, limits.maximumPages())))).build();
+      engineMs=ms(start);
+      program=engine.writeCompiled(bootstrap(engine));
+      bindingsMs=ms(start)-engineMs;
+    }
+  }
+  private static long ms(long start) { return (System.nanoTime()-start)/1_000_000; }
+  private static String suggest(String json) {
+    JSONObject in=JSONObject.parseObject(bounded(json));
+    String key=in.getString("key");
+    return String.join(", ",in.getJSONArray("names").toList(String.class).stream()
+        .filter(s -> s.length()<=128).limit(1024).map(s -> java.util.Map.entry(s,CommandTable.distance(key,s)))
+        .sorted(Comparator.comparingInt(java.util.Map.Entry::getValue)).limit(3).map(java.util.Map.Entry::getKey).toList());
+  }
+  public static synchronized void warm() {
+    if (spare==null) { spare=CompletableFuture.supplyAsync(Slot::new); }
+  }
+  private static synchronized CompletableFuture<Slot> take() {
+    warm(); CompletableFuture<Slot> result=spare; spare=null; warm(); return result;
+  }
+  public static JSONObject execute(JSONObject input, Function<JSONObject, JSONObject> step) {
+    long start=System.nanoTime();
+    Slot slot=take().join();
+    long acquired=ms(start);
+    try (Engine engine=slot.engine) {
+      slot.init=bounded(input.toJSONString()); slot.step=step;
+      engine.exec(slot.program);
+      if (slot.completed==null) { throw new IllegalStateException("Unsettled script Promise"); }
+      slot.completed.put("vm",JSONObject.of("acquireMs",acquired,"engineBuildMs",slot.engineMs,"bindingsMs",slot.bindingsMs,"guestAndStepsMs",ms(start)-acquired));
+      return slot.completed;
     }
   }
 }

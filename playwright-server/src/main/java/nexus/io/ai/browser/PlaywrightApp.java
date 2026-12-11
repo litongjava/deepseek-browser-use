@@ -1,6 +1,7 @@
 package nexus.io.ai.browser;
 
 import nexus.io.ai.browser.config.PlaywrightAppConfig;
+import nexus.io.ai.browser.script.ScriptVM;
 import nexus.io.tio.boot.TioApplication;
 import nexus.io.tio.utils.environment.EnvUtils;
 
@@ -8,6 +9,7 @@ public class PlaywrightApp {
 
   public static void main(String[] args) {
     configureListener(args);
+    ScriptVM.warm();
     TioApplication.run(PlaywrightApp.class, new PlaywrightAppConfig(), args);
   }
 

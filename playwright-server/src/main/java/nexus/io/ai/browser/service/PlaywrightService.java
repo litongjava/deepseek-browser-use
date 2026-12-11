@@ -2580,6 +2580,7 @@ public class PlaywrightService {
           .set("seq", inst.dialogSeq.incrementAndGet()).set("timestamp", System.currentTimeMillis());
       inst.lastDialog = info;
       log.info("弹窗:{} {}", info.getStr("type"), info.getStr("message"));
+      if (inst.scriptDialogPages.contains(page)) { return; }
       if (inst.dismissDialogs) {
         dialog.dismiss();
       } else {

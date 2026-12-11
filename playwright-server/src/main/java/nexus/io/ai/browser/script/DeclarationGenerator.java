@@ -13,5 +13,6 @@ public final class DeclarationGenerator {
     Path directory = Path.of(args[0]);
     Files.createDirectories(directory);
     Files.writeString(directory.resolve("browser-use.d.ts"), ScriptSchema.DECLARATIONS, StandardCharsets.UTF_8);
+    Files.writeString(directory.resolve("playwright-members.md"),ScriptSchema.MEMBERS,StandardCharsets.UTF_8);
   }
 }

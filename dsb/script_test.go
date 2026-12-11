@@ -12,7 +12,7 @@ func TestThinScriptClient(t *testing.T) {
 	for _, tc := range []struct{ body, want string; code int }{
 		{`{"ok":true,"data":{"result":17,"stepCount":3}}`, "17", 0},
 		{`{"ok":false,"msg":"run_script: unsupported method"}`, "update/restart the server", 2},
-		{`{"ok":false,"msg":"counter missing","data":{"failedStep":{"step":3}}}`, "failedStep", 2},
+		{`{"ok":false,"msg":"counter missing","data":{"failedStep":{"step":3}}}`, "error SCRIPT_ERROR at step 3 script: counter missing", 2},
 		{`not JSON`, "", 1},
 	} {
 		calls := 0

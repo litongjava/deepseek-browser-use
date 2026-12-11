@@ -21,6 +21,12 @@ public final class ResponseFormatter {
     } catch (RuntimeException e) {
       return response;
     }
+    if (request!=null && "run_script".equals(request.getString("method")) && !request.getBooleanValue("diagnostics") && response.getData() instanceof Kv data) {
+      Object control=data.remove("execution"); data.remove("vm");
+      if (control instanceof Map<?,?> c && (Boolean.TRUE.equals(c.get("workerRunning")) || "unknown".equals(c.get("actionStatus")))) {
+        data.set("actionStatus",c.get("actionStatus")).set("workerRunning",c.get("workerRunning"));
+      }
+    }
     if (request == null || !"compact".equals(request.getString("responseMode")) || !response.isOk()) {
       return response;
     }

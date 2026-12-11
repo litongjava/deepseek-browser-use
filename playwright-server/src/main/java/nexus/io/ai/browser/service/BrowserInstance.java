@@ -136,6 +136,7 @@ public class BrowserInstance {
   public final AtomicLong dialogSeq = new AtomicLong();
   /** true 时自动关闭弹窗,默认自动确认 */
   public volatile boolean dismissDialogs;
+  public final Set<Page> scriptDialogPages = ConcurrentHashMap.newKeySet();
 
   /** 控制台日志与页面错误(最多保留 200 条) */
   public final List<String> consoleLogs = Collections.synchronizedList(new ArrayList<String>());
