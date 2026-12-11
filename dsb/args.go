@@ -173,8 +173,8 @@ var subcommandSpecs = map[string][]argSpec{
 		{names: []string{"--list-targets"}, dest: "list_targets", help: "List Android WebViews without attaching; requires --adb and --package"},
 		{names: []string{"--adb"}, dest: "adb", takesValue: true, metavar: "SERIAL", help: "Forward an Android WebView for this task"},
 		{names: []string{"--package"}, dest: "package", takesValue: true, metavar: "PACKAGE", help: "Android app to attach"},
-		{names: []string{"--target-id"}, dest: "target_id", takesValue: true},
-		{names: []string{"--url"}, dest: "target_url", takesValue: true},
+		{names: []string{"--target-id"}, dest: "target_id", takesValue: true, help: "Exact Android WebView target ID to attach (requires --adb and --package)"},
+		{names: []string{"--url"}, dest: "target_url", takesValue: true, help: "Exact Android WebView target URL to attach (requires --adb and --package; for local tasks use dsb start then page.goto)"},
 		{names: []string{"--profile"}, dest: "profile", takesValue: true, metavar: "NAME", help: "使用已存在的具名 Chrome profile;不存在时失败,不回退"},
 		{names: []string{"--user-data-dir"}, dest: "user_data_dir", takesValue: true, metavar: "PATH", help: "服务端上的 Chrome User Data 目录;不能与 --profile 混用"},
 		{names: []string{"--profile-directory"}, dest: "profile_directory", takesValue: true, metavar: "NAME", help: "Chrome profile 子目录;需要 --user-data-dir"},
@@ -720,6 +720,9 @@ func parseArgs(argv []string) (*Args, error) {
 				return nil, usageErrorf("--adb is required with --package")
 			}
 			if !hasAdb && !hasPkg {
+				if args.Command == "start" && (args.TargetURL != nil || args.TargetID != nil) {
+					return nil, usageErrorf("--url and --target-id on start are only for Android WebView attach (require --adb and --package); for a new browser task, run `dsb start` then `dsb -e 'await page.goto(...)'`")
+				}
 				return nil, usageErrorf("--endpoint is required (or specify both --adb and --package)")
 			}
 		}

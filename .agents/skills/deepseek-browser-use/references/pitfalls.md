@@ -17,7 +17,7 @@
 13. 一个任务只对应一个当前 Page，**不要并发对同一个 `id` 发请求**；并发任务请各自 `start` 一个任务（共用浏览器，各有各的页签）。
 14. `set_credentials` 会重建整个浏览器（所有任务共用），只能在「当前只有一个任务」时用，走 CDP 那条路时（用户自己的 Chrome profile 或 `browser=edge`）不可用；`headless=false` 会弹出真实窗口，只适合本机调试。
 15. 服务无鉴权且 `execute_js` 能执行任意脚本，对外部署前必须加访问控制。
-16. **不可见元素既不进快照，也不能用「原生方式」操作**：实测百度首页的真实搜索框 `INPUT#kw`（`offsetParent === null`，被新的 AI 输入框取代而隐藏）不在 `data.text` 里，只剩提交按钮；`input_text_by_selector` 按默认方式作用在它上面会等满超时后返回 `input_text_by_selector 失败：[ELEMENT_HIDDEN] 元素当前不可见: 选择器 #kw`。这时有三条路，**优先第一条**：
+16. **不可见元素既不进快照，也不能用「原生方式」操作**：实测百度首页的旧搜索框 `TEXTAREA#kw.s_ipt`（祖先 `FORM.fm.virtual-form` 为 `display:none`，尺寸为 0×0，页面当前可见输入框为 `textarea#chat-textarea`）不在 `data.text` 里；`input_text_by_selector` 按默认方式作用在隐藏元素上会等满超时后返回 `input_text_by_selector 失败：[ELEMENT_HIDDEN] 元素当前不可见: 选择器 #kw`。优先改用快照里可见的等价输入框；确实必须操作隐藏元素时，有三条路，**优先第一条**：
 
     1. 传 `mode: "js"`（跳过可操作性检查，直接在页面里设值并派发 `input`/`change`），回执会给出 `data.committed`：
 

@@ -48,7 +48,7 @@ dsb --id 2001 -e 'return (await browserUse.getBrowserState()).data.text' --raw
 dsb --id 2001 close
 ```
 
-- `--adb` 与 `--package` 必须成对传给 `start`。已有转发时，用 `browserUse.targets({endpoint})` 枚举，再用 `browserUse.attach({endpoint,targetId})` 连接。
+- `--adb` 与 `--package` 必须成对传给 `start`；`start` 上的 `--url` / `--target-id` **仅用于 Android WebView 附着时挑选目标页**（普通桌面浏览器任务直接 `dsb start` 后用 `dsb -e 'await page.goto(...)'` 导航）。已有转发时，用 `browserUse.targets({endpoint})` 枚举，再用 `browserUse.attach({endpoint,targetId})` 连接。
 - `start --adb` 按任务 ID 记录转发端口；`close` 断开连接并移除本任务的转发，不关闭手机端 App。
 - 后端初始化 Playwright driver 时会自动兼容 Android WebView 不支持 `Browser.setDownloadBehavior`（`Browser context management is not supported`）的情况，默认 10049 端口可直接同时服务桌面浏览器与 Android WebView，无需额外开启兼容端口或外部 driver。
 - 发现或转发失败时返回 `actionStatus:not-started`、`retrySafe:true`，错误码包括 `ADB_UNAVAILABLE`、`ANDROID_WEBVIEW_NOT_FOUND`、`ANDROID_WEBVIEW_DEBUG_OFF`、`ADB_FORWARD_FAILED`、`CDP_DISCOVERY_FAILED`。

@@ -180,7 +180,7 @@ current tab is: 1
 | 属性集合 | 只保留语义信息，并补充表单实时属性：有 `type`、`placeholder`、`aria-label`、`title`、`name`、`value`（按钮类）。**没有 `id`、`class`、`href`、`style`**，所以从快照里看不出链接地址、也认不出 CSS 类名 |
 | `value='百度一下'` | 按钮类 input 上的按钮文字；输入框上出现的 `value` 是**当前值**（实测必应搜索框输入后快照里出现 `value='Mac Mini M4'`），包含脚本修改后的实时属性；密码统一显示 `[redacted]`。也可用 `get_element_value` 单独读取 |
 | 文本顺序 | DOM 顺序；`[21]<li >新/>` 里的 `新` 是角标文字，真正的链接文字在它内部的 `[22]` 里 |
-| 元素在快照里找不到 | **不可见的元素不进快照**。实测百度首页的真实搜索框是 `INPUT#kw name=wd`，但它 `offsetParent === null`（被新的 AI 输入框取代而隐藏），快照里就没有它，只剩 `[16]<button >百度一下/>`。这种元素用选择器类方法也会失败（隐藏元素不满足可操作性），只能用 `execute_js` 设值，见 `pitfalls.md` 第 16 条 |
+| 元素在快照里找不到 | **不可见的元素不进快照**。实测百度首页的旧搜索框 `TEXTAREA#kw.s_ipt`（祖先 `FORM.fm.virtual-form` 为 `display:none`，尺寸为 0×0）不在快照里，快照中提供的是可见的 `<textarea>`（`#chat-textarea`）与 `<button >百度一下/>`。若必须操作隐藏元素，选择器类方法会因不可见失败，需用 `execute_js` 或 `mode: "js"` 设值，见 `pitfalls.md` 第 16 条 |
 
 ## 表格：`data.text` 里读不出来，要用 `extract_markdown`
 

@@ -9,7 +9,7 @@ description: 使用 dsb 操作可见浏览器、读取网页、填表、验证�
 
 ## 核心循环
 
-1. **确认服务。** `dsb health`。仅在任务未启动时 `dsb start`。不要覆盖用户的 profile 或关闭其他任务。
+1. **确认服务。** `dsb health`（宿主会回收进程树时给命令工具传 `detach: true`，避免自动拉起的后端随调用退出）。仅在任务未启动时 `dsb start`。不要覆盖用户的 profile 或关闭其他任务。
 2. **导航并观察。** `dsb -e 'await page.goto(browserUse.args.url); return await page.title()' --arg url=https://example.org --state`。
 3. **按语义定位。** `dsb -e 'const b=page.getByRole("button",{name:"Continue"}); if(await b.isVisible()) await b.click()' --state`。
 4. **验证业务结果。** `dsb -e 'await expect(page.locator("#status")).toHaveText("Saved"); return await page.locator("#status").innerText()'`。只有页面的业务后置条件才证明成功。
