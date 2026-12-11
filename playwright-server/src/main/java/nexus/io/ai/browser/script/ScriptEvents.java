@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.microsoft.playwright.*;
 import java.util.*;
 import java.util.function.*;
+import java.util.regex.Pattern;
 
 /** Listeners are removed with the exact Consumer used to register them, also on failure. */
 public final class ScriptEvents implements AutoCloseable {
@@ -16,8 +17,9 @@ public final class ScriptEvents implements AutoCloseable {
   public ScriptEvents(ScriptExchange exchange,PlaywrightCall bridge,Set<Page> dialogPages,BooleanSupplier ownsThread) {
     this.exchange=exchange; this.bridge=bridge; this.dialogPages=dialogPages; this.ownsThread=ownsThread;
   }
-  public void change(Page page,String op,String event,String key) {
+  public void change(Page page,String op,Object matcher,String key) {
     if (op.equals("off") || op.equals("unroute")) { remove(key); return; }
+    String event=op.equals("route") ? "route" : (String)matcher;
     boolean once=op.equals("once");
     Consumer<Object> send=value -> exchange.event(ownsThread.getAsBoolean(),() -> {
       if (!subscriptions.containsKey(key)) { discard(value); return; }
@@ -25,7 +27,13 @@ public final class ScriptEvents implements AutoCloseable {
       try { exchange.callback(JSONObject.of("id",key,"listener",true,"value",bridge.ref(value))); }
       finally { bridge.finishCallback(value); }
     }, () -> discard(value));
-    Runnable remove=op.equals("route") ? listen(c -> page.route(event,c), c -> page.unroute(event,c),(Route r) -> send.accept(r)) : switch(event) {
+    Runnable remove=switch(event) {
+      case "route" -> {
+        if (!op.equals("route")) { throw new IllegalArgumentException("Use page.route to register a route"); }
+        if (matcher instanceof String glob) { yield listen(c -> page.route(glob,c), c -> page.unroute(glob,c),(Route r) -> send.accept(r)); }
+        Pattern pattern=PlaywrightArguments.pattern(matcher);
+        yield listen(c -> page.route(pattern,c), c -> page.unroute(pattern,c),(Route r) -> send.accept(r));
+      }
       case "console" -> listen(page::onConsoleMessage,page::offConsoleMessage,send);
       case "request" -> listen(page::onRequest,page::offRequest,send);
       case "response" -> listen(page::onResponse,page::offResponse,send);

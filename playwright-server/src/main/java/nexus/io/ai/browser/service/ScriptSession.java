@@ -22,6 +22,7 @@ final class ScriptSession {
   private final PlaywrightService browser;
   private final Long id;
   private final JSONObject params;
+  private final long deadlineNanos;
   private final List<Kv> steps = new CopyOnWriteArrayList<>();
   private final List<String> logs = new ArrayList<>();
   private volatile Kv active;
@@ -38,8 +39,9 @@ final class ScriptSession {
     if (++spent > 200) { exhausted = true; throw new IllegalStateException("Maximum of 200 steps exceeded"); }
   }
 
-  ScriptSession(ActionService commands, PlaywrightService browser, Long id, JSONObject params) {
+  ScriptSession(ActionService commands, PlaywrightService browser, Long id, JSONObject params, long timeoutMs) {
     this.commands = commands; this.browser = browser; this.id = id; this.params = params;
+    deadlineNanos = System.nanoTime() + timeoutMs * 1_000_000L;
   }
 
   RespBodyVo execute() {
@@ -56,6 +58,7 @@ final class ScriptSession {
     String message = exhausted ? "Maximum of 200 steps exceeded" : safe(ScriptDiagnostic.message(result.getString("message")));
     RespBodyVo response = ok ? RespBodyVo.ok() : RespBodyVo.fail(message);
     Kv data = Kv.by("result", result.get("result")).set("logs", logs);
+    if (playwright != null) { data.set("artifacts",playwright.artifacts()); }
     data.set("vm",result.get("vm"));
     if (!ok) {
       int index = result.getIntValue("step");
@@ -114,7 +117,7 @@ final class ScriptSession {
         entry.set("params",ScriptDiagnostic.summary(method,args,hidden,privateValue));
         if (List.of("page.on","page.once","page.off","page.route","page.unroute").contains(method)) {
           com.alibaba.fastjson2.JSONArray values=args.getJSONArray("args");
-          events.change((com.microsoft.playwright.Page)target,method.substring(5),values.getString(0),values.getString(1));
+          events.change((com.microsoft.playwright.Page)target,method.substring(5),values.get(0),values.getString(1));
         } else { reply.put("value", playwright.execute(method,args)); }
         CommandControl.actionCompleted();
       } else if ("network".equals(kind)) {
@@ -148,7 +151,7 @@ final class ScriptSession {
     if (binding==instance) { return; }
     if (binding!=null) { throw new IllegalStateException("Task was replaced; start a new script for the new browser"); }
     binding=instance;
-    playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,id);
+    playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,id,() -> Math.max(0,(deadlineNanos-System.nanoTime())/1_000_000));
     CommandControl owner=CommandControl.current();
     events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages,()->CommandControl.current()==owner);
   }

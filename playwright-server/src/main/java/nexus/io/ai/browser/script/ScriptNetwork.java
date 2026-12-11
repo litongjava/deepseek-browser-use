@@ -51,11 +51,11 @@ public final class ScriptNetwork implements AutoCloseable {
     ArrayDeque<JSONObject> queue=new ArrayDeque<>();
     if(response){
       Consumer<Response> listener=r->{
-        offer(queue,JSONObject.of("id",requestId.apply(r),"ref",bridge.ref(r)));
+        offer(queue,JSONObject.of("id",requestId.apply(r),"ref",bridge.ref(r),"url",r.url()));
       };
       page.onResponse(listener); watches.put(id,new Watch(page,queue,()->page.offResponse(listener)));
     }else{
-      Consumer<Request> listener=r->offer(queue,JSONObject.of("ref",bridge.ref(r)));
+      Consumer<Request> listener=r->offer(queue,JSONObject.of("ref",bridge.ref(r),"url",r.url()));
       page.onRequest(listener); watches.put(id,new Watch(page,queue,()->page.offRequest(listener)));
     }
     return id;

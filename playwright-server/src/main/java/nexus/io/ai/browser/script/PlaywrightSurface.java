@@ -3,6 +3,7 @@ package nexus.io.ai.browser.script;
 import com.microsoft.playwright.*;
 import java.lang.reflect.*;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Reflect public API contracts, never implementation classes, Object methods or host I/O. */
 final class PlaywrightSurface {
@@ -37,7 +38,7 @@ final class PlaywrightSurface {
     }
     if (!(type instanceof Class<?> c)) { return false; }
     if (c.isArray()) { return supported(c.componentType()); }
-    return c.isPrimitive() || c == String.class || c == Object.class || c.isEnum() || c == Boolean.class
+    return c.isPrimitive() || c == String.class || c == Pattern.class || c == Object.class || c.isEnum() || c == Boolean.class
         || Number.class.isAssignableFrom(c) || APIS.contains(c) || c.getSimpleName().endsWith("Options")
         || (c.getPackageName().equals("com.microsoft.playwright.options") && !c.isInterface());
   }

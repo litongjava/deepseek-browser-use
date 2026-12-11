@@ -9,6 +9,10 @@ function installPlaywright(invoke, run, handlers) {
   const encode = v => {
     if (refs.has(v)) return refs.get(v);
     if (typeof v === 'function') return String(v);
+    if (v instanceof RegExp) {
+      if (/[^ims]/.test(v.flags)) throw Error('Playwright RegExp supports flags i, m and s');
+      return {$regex:v.source, flags:v.flags};
+    }
     if (Array.isArray(v) || ArrayBuffer.isView(v)) return Array.from(v,encode);
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]));
     return v;
@@ -32,13 +36,13 @@ function installPlaywright(invoke, run, handlers) {
     if (kind==='page') {
       const routes=new Map();
       extras.route=(pattern,fn) => {
-        if (typeof pattern!=='string' || typeof fn!=='function') throw Error('Expected a URL glob and route handler');
+        if (!(typeof pattern==='string' || pattern instanceof RegExp) || typeof fn!=='function') throw Error('Expected a URL glob or RegExp and route handler');
         const key='route'+(++serial);
         handlers.set(key,raw => { const route=decode(raw); return fn(route,route.request()); });
         routes.set(key,{pattern,fn}); call('route',[pattern,key]);
       };
       extras.unroute=(pattern,fn) => {
-        for (const [key,r] of routes) if (r.pattern===pattern && (!fn || fn===r.fn)) {
+        for (const [key,r] of routes) if ((r.pattern===pattern || (pattern instanceof RegExp && r.pattern instanceof RegExp && String(r.pattern)===String(pattern))) && (!fn || fn===r.fn)) {
           call('unroute',[pattern,key]); handlers.delete(key); routes.delete(key);
         }
       };

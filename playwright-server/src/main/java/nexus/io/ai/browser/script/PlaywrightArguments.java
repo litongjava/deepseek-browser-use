@@ -3,6 +3,7 @@ package nexus.io.ai.browser.script;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.lang.reflect.Array;
 import java.lang.reflect.Type;
 import java.lang.reflect.ParameterizedType;
@@ -21,6 +22,20 @@ import com.microsoft.playwright.options.RequestOptions;
 /** Adapt JSON scalars and documented options to Playwright's typed Java overloads. */
 final class PlaywrightArguments {
   private PlaywrightArguments() {}
+
+  static Pattern pattern(Object value) {
+    if (!(value instanceof JSONObject re) || !(re.get("$regex") instanceof String source) || !(re.get("flags") instanceof String flags)) {
+      throw new IllegalArgumentException("Expected a Playwright RegExp");
+    }
+    int bits = 0;
+    for (char flag : flags.toCharArray()) {
+      bits |= switch (flag) {
+        case 'i' -> Pattern.CASE_INSENSITIVE; case 's' -> Pattern.DOTALL; case 'm' -> Pattern.MULTILINE;
+        default -> throw new IllegalArgumentException("Playwright RegExp supports flags i, m and s");
+      };
+    }
+    return Pattern.compile(source,bits);
+  }
 
   static Object invoke(PlaywrightCall scope, Object receiver, Class<?> api, String name, JSONArray args) {
     if (args == null) { throw new IllegalArgumentException("Expected Playwright arguments"); }
@@ -65,6 +80,7 @@ final class PlaywrightArguments {
       if (p.getRawType()==Map.class && value instanceof JSONObject obj && obj.values().stream().allMatch(String.class::isInstance)) { return obj; }
     }
     if (!(target instanceof Class<?> type)) { throw new IllegalArgumentException("Unexpected argument for "+target.getTypeName()); }
+    if (type == Pattern.class) { return pattern(value); }
     if (value instanceof JSONObject ref && ref.containsKey("$pw") && (PlaywrightSurface.APIS.contains(type) || type==Object.class)) {
       Object resolved=scope.handle(ref.getIntValue("$pw"));
       if (type.isInstance(resolved)) { return resolved; }

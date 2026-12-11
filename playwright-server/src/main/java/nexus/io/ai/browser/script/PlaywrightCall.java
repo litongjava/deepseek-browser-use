@@ -12,6 +12,9 @@ public final class PlaywrightCall {
   private final Supplier<Page> current;
   private final Predicate<Page> owns;
   private final long task;
+  private final LongSupplier remainingMs;
+  private final List<JSONObject> artifacts = new ArrayList<>();
+  public List<JSONObject> artifacts() { return List.copyOf(artifacts); }
   private final List<Object> handles = new ArrayList<>();
   private final IdentityHashMap<Object,Integer> ids = new IdentityHashMap<>();
   private final Set<Object> decisions=Collections.newSetFromMap(new IdentityHashMap<>());
@@ -25,8 +28,8 @@ public final class PlaywrightCall {
       decisions.add(target);
     }
   }
-  public PlaywrightCall(Supplier<Page> current, Predicate<Page> owns, long task) {
-    this.current=current; this.owns=owns; this.task=task;
+  public PlaywrightCall(Supplier<Page> current, Predicate<Page> owns, long task, LongSupplier remainingMs) {
+    this.current=current; this.owns=owns; this.task=task; this.remainingMs=remainingMs;
   }
   private Class<?> api(Object obj) {
     return PlaywrightSurface.APIS.stream().filter(c -> c.isInstance(obj)).findFirst().orElse(null);
@@ -80,10 +83,16 @@ public final class PlaywrightCall {
     if (name.equals("setViewportSize") && args.size()==1) {
       JSONObject size=args.getJSONObject(0); args=JSONArray.of(size.get("width"),size.get("height"));
     }
-    if (name.equals("waitForTimeout") && (args.size()!=1 || !(args.get(0) instanceof Number n) || n.doubleValue()<0 || n.doubleValue()>30000)) {
-      throw new IllegalArgumentException("waitForTimeout requires 0..30000 milliseconds");
+    if (name.equals("waitForTimeout")) {
+      long limit=remainingMs.getAsLong();
+      if (args.size()!=1 || !(args.get(0) instanceof Number n) || !(n.doubleValue()>=0 && n.doubleValue()<=limit)) {
+        throw new IllegalArgumentException("waitForTimeout requires 0.."+limit+" ms (remaining script timeout; --timeout is in seconds)");
+      }
     }
-    if (name.equals("pdf") || name.equals("screenshot")) { return ScriptArtifact.capture(this,task,receiver,api,name,args); }
+    if (name.equals("pdf") || name.equals("screenshot")) {
+      JSONObject receipt=capture(receiver,api,name,args);
+      return name.equals("pdf") ? receipt.getString("path") : receipt;
+    }
     if (name.equals("json")) { return pack(JSON.parse((String)PlaywrightArguments.invoke(this,receiver,api,"text",new JSONArray()))); }
     return pack(PlaywrightArguments.invoke(this,receiver,api,PlaywrightSurface.ALIASES.getOrDefault(name,name),args));
   }
@@ -91,9 +100,14 @@ public final class PlaywrightCall {
     if (!(target instanceof Locator loc)) { return null; }
     try {
       if (loc.count()==1 && loc.isVisible()) {
-        return ScriptArtifact.capture(this,task,loc,Locator.class,"screenshot",JSONArray.of(JSONObject.of("timeout",500)));
+        return capture(loc,Locator.class,"screenshot",JSONArray.of(JSONObject.of("timeout",500))).getString("path");
       }
     } catch (RuntimeException unavailable) { /* Never retry a failed action for evidence. */ }
     return null;
+  }
+  private JSONObject capture(Object receiver,Class<?> api,String method,JSONArray args) {
+    JSONObject receipt=ScriptArtifact.capture(this,task,receiver,api,method,args);
+    artifacts.add(receipt);
+    return receipt;
   }
 }

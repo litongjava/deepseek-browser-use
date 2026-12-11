@@ -525,7 +525,7 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
       if (id == null || timeout < 1 || timeout > 900000 || control == null || !control.isScriptCommand() || control.script != null) {
         return RespBodyVo.fail(400, "run_script requires a task, timeoutMs 1..900000, and cannot be nested");
       }
-      ScriptSession script = new ScriptSession(this, svc, id, params);
+      ScriptSession script = new ScriptSession(this, svc, id, params, timeout);
       control.script = script;
       return script.journal(awaitWithLimit(timeout, method, script::execute));
     }
