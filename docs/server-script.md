@@ -30,7 +30,7 @@ The task's existing command controller owns the whole script. Named registry cal
 
 **Trust boundary:** scripts are trusted automation with the privileges of the selected backend, not tenant isolation. Protect the command endpoint on non-loopback listeners with a bearer token, including indirect dispatch via batches or recipes. Do not use a request's Host or forwarded headers to decide whether the server is local. Default to a loopback listener. Do not expose page artifacts or the legacy HTTP endpoints to an untrusted network.
 
-Set `DSB_SERVER_TOKEN` on both the server and the CLI for authenticated access. Use a trusted TLS connection or a local tunnel for remote access: a bearer token is not encryption.
+The backend listens on `127.0.0.1:10049` by default, including when a home `.env` is present. Set `DSB_SERVER_TOKEN` on both the server and the CLI for authenticated access. If explicitly starting the jar with a non-loopback `--server.address`, use a trusted TLS connection or a local tunnel: a bearer token is not encryption.
 
 Register a wait before the triggering action: `const pending = page.waitForResponse(r => r.status() === 201); await page.getByText('Save').click(); const body = await (await pending).json();`. Script waits and `browserUse.requests()` share the task recorder and use request IDs, not URLs, for response bodies. A script route callback must choose `fulfill`, `abort` or `continue`; its page-scoped handler is removed at script exit. Use registry routes for persistent task rules. See the generated [full registry and parameter list](../.agents/skills/deepseek-browser-use/references/parameters.md).
 
