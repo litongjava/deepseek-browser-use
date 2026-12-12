@@ -7,7 +7,11 @@ description: 使用 dsb 操作可见浏览器、读取网页、填表、验证�
 
 仅用 `dsb`。一项任务只有一个浏览器操作者；复用宿主绑定，不要重复分配 id。不确定是否已生效，先观察，绝不重放提交、发送或支付。查询不授权登录或下单。登录、验证码、支付需要人工时，保留可见页面，调用 `browserUse.requestHumanInput` 并立即在对话中通知用户、等待回复。
 
-## 核心循环
+## 选择 dsb 入口
+
+宿主提供支持 `code` 的 dsb `Browser` 工具且允许使用时，直接传 `dsb -e` 的 JavaScript，例如 `Browser({code:"await page.goto(browserUse.args.url); return await page.title()", args:{url:"https://example.org"}, state:true})`。按需工具先加载。查看工具说明里的 `Task binding`；未绑定也可直接发页面代码，工具会等待本地后端就绪、绑定或复用任务，缺少页面时启动可见浏览器。不要先执行 Bash、读日志或试探绑定。手动 `start`、`attach`、`close` 或仅查帮助时传 `ensure_page:false`。不要并用两个入口控制同一任务。
+
+## 独立 CLI 核心循环
 
 1. **确认服务。** `dsb health`（宿主会回收进程树时给命令工具传 `detach: true`，避免自动拉起的后端随调用退出）。仅在任务未启动时 `dsb start`。不要覆盖用户的 profile 或关闭其他任务。
 2. **导航并观察。** `dsb -e 'await page.goto(browserUse.args.url); return await page.title()' --arg url=https://example.org --state`。
