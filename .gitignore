@@ -208,3 +208,7 @@ scripts/test/*
 .dsb-backend/
 # Private script smoke-test profile, downloads, binaries and logs.
 /temp/server-script/
+# 本地工具产物:编码工具私有配置、CodeGraph 索引和临时盘点文件,不进版本库
+/.claude/
+/.codegraph/
+/temp/
