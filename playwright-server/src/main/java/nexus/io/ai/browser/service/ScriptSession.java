@@ -1,7 +1,7 @@
 package nexus.io.ai.browser.service;
 
 import java.util.ArrayList;
-import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -19,13 +19,14 @@ import nexus.io.ai.browser.util.CredentialRedactor;
 import nexus.io.model.body.RespBodyVo;
 
 final class ScriptSession {
+  private static final String NO_PAGE = "No page for this task; start or attach first";
   private final ActionService commands;
   private final PlaywrightService browser;
   private final Long id;
   private final JSONObject params;
   private final long deadlineNanos;
   private final List<Kv> steps = new CopyOnWriteArrayList<>();
-  private final BitSet newPageRefusals = new BitSet();
+  private final Map<Integer, String> failureHints = new HashMap<>();
   private final List<String> logs = new ArrayList<>();
   private volatile Kv active;
   private volatile boolean exhausted;
@@ -60,9 +61,10 @@ final class ScriptSession {
     String message = exhausted ? "Maximum of 200 steps exceeded" : safe(ScriptDiagnostic.message(result.getString("message")));
     if (!ok && !exhausted && "SCRIPT_CALL_FAILED".equals(result.getString("code"))) {
       int step = result.getIntValue("callStep");
-      if (step > 0 && step == result.getIntValue("step") && newPageRefusals.get(step)) {
+      if (step > 0 && step == result.getIntValue("step")) {
         // Only fixed advice may follow redaction, never text supplied by the guest.
-        message += " Use await browserUse.newTab() instead.";
+        String hint = failureHints.get(step);
+        if (hint != null) { message += " " + hint; }
       }
     }
     RespBodyVo response = ok ? RespBodyVo.ok() : RespBodyVo.fail(message);
@@ -116,7 +118,10 @@ final class ScriptSession {
       if ("log".equals(kind)) { logs.add(safe(args.getString("values"))); }
       else if ("playwright".equals(kind)) {
         BrowserInstance instance = browser.getInstance(id);
-        if (instance == null) { throw new IllegalStateException("No page for this task; start or attach first"); }
+        if (instance == null) {
+          if (params.getBooleanValue("sensitive")) { failureHints.put(number, NO_PAGE); }
+          throw new IllegalStateException(NO_PAGE);
+        }
         if (method.equals("page.close") && instance.externalBrowser!=null) { throw new IllegalArgumentException("Cannot close an externally owned page; detach the task instead"); }
         CommandControl.dispatch();
         bind(instance);
@@ -144,7 +149,7 @@ final class ScriptSession {
       reply.putIfAbsent("ok", true);
     } catch (RuntimeException error) {
       if (error instanceof PlaywrightCall.NewPageRefused) {
-        newPageRefusals.set(number);
+        failureHints.put(number, "Use await browserUse.newTab() instead.");
         entry.set("params", Kv.by("values", "[redacted]"));
       }
       String message = hidden || privateValue ? "[redacted]" : target == null ? ScriptDiagnostic.message(error.getMessage())

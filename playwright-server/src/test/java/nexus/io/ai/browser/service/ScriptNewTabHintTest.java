@@ -12,6 +12,7 @@ import org.junit.Test;
 
 public class ScriptNewTabHintTest {
   private static final String HINT = "await browserUse.newTab()";
+  private static final String NO_PAGE = "No page for this task; start or attach first";
   private static final String MARKER = "synthetic-private-value";
   private final AtomicInteger actions = new AtomicInteger();
 
@@ -71,9 +72,30 @@ public class ScriptNewTabHintTest {
   }
 
   @Test public void missingTaskAndOtherScopeErrorsDoNotSuggestNewTab() {
-    assertEquals("[redacted]", failure(null, "await context.newPage()", true, "context.newPage"));
-    assertFalse(failure(null, "await context.newPage()", false, "context.newPage").contains(HINT));
+    assertEquals("[redacted] " + NO_PAGE, failure(null, "await context.newPage()", true, "context.newPage"));
+    assertEquals(NO_PAGE, failure(null, "await context.newPage()", false, "context.newPage"));
     assertEquals("[redacted]", failure(task(), "await context.close()", true, "context.close"));
+  }
+
+  @Test public void missingPageSuggestsStartOrAttachOnceInEitherMode() {
+    assertEquals(NO_PAGE, failure(null, "await page.title()", false, "page.title"));
+    assertEquals("[redacted] " + NO_PAGE, failure(null, "await page.title()", true, "page.title"));
+  }
+
+  @Test public void rethrownMissingPageKeepsOnlyFixedAdvice() {
+    String message = failure(null, """
+        try { await page.title() } catch (e) { e.message = browserUse.args.value; throw e; }
+        """, true, "page.title");
+    assertEquals("[redacted] " + NO_PAGE, message);
+  }
+
+  @Test public void copiedMissingPageFailureDoesNotSuggestStartOrAttach() {
+    String message = failure(null, """
+        try { await page.title() } catch (e) {
+          throw Object.assign(new Error('No page for this task; start or attach first'), {code:e.code, step:e.step});
+        }
+        """, true, "page.title");
+    assertEquals("[redacted]", message);
   }
 
   @Test public void caughtRefusalDoesNotLabelAnotherErrorEvenWithCopiedStepAndCode() {
