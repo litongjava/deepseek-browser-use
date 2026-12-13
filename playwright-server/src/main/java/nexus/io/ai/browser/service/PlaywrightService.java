@@ -6609,17 +6609,17 @@ public class PlaywrightService {
     }
   }
 
-  /** 没有解析脚本时的退路:只能走 Locator(可能因为节点已脱离文档而等到超时) */
+  /** Read the current match without waiting for a consumed file input to reappear. */
   private static Object readInputStateViaLocator(Locator locator) {
     if (locator == null) {
       return null;
     }
     try {
-      return locator.first().evaluate("(el) => ({"
-          + " filesLength: el && el.files ? el.files.length : null,"
-          + " value: el && el.value ? String(el.value).slice(0, 200) : '',"
-          + " disabled: el ? !!el.disabled : null,"
-          + " accept: el && el.getAttribute ? el.getAttribute('accept') : null })");
+      return locator.first().evaluateAll("([el]) => !el ? { elementGone: true } : ({"
+          + " filesLength: el.files ? el.files.length : null,"
+          + " value: el.value ? String(el.value).slice(0, 200) : '',"
+          + " disabled: !!el.disabled,"
+          + " accept: el.getAttribute('accept') })");
     } catch (PlaywrightException e) {
       return Kv.by("readbackError", briefMessage(e.getMessage()));
     }
@@ -6653,7 +6653,6 @@ public class PlaywrightService {
     //    readbackError: "Timeout 30000ms exceeded."。frame.evaluate 现场查询既读得到新节点、也不会等。
     Object raw = readInputState(frame, elementScript);
     if (raw == null) {
-      // 拿不到解析脚本(例如索引已失效)才退回 Locator —— 这条路可能等超时,所以放在后面
       raw = readInputStateViaLocator(locator);
     }
     if (raw instanceof Map) {
@@ -8830,7 +8829,8 @@ public class PlaywrightService {
         return;
       }
       try {
-        locator.evaluate("(e, m) => e.removeAttribute(m)", marker);
+        // The click may have navigated away: evaluate() would wait 30 s for the gone element, evaluateAll() does not.
+        locator.evaluateAll("(list, m) => list.forEach(e => e.removeAttribute(m))", marker);
       } catch (PlaywrightException e) {
         log.debug("清理临时标记失败:{}", briefMessage(e.getMessage()));
       }
@@ -9173,7 +9173,8 @@ public class PlaywrightService {
         return RespBodyVo.fail(locateFailure("clear_text", target, e));
       }
       try {
-        data.set("value", locator.inputValue());
+        // An input handler can remove the field. Like inputValue(), follow an associated label.
+        data.set("value", locator.evaluateAll("([el]) => (el?.control || el)?.value ?? null"));
       } catch (PlaywrightException e) {
         log.debug("clear_text 读回值失败:{}", briefMessage(e.getMessage()));
       }

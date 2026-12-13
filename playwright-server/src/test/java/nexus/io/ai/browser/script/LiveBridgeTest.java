@@ -44,7 +44,7 @@ public class LiveBridgeTest {
         "disabled:not enabled","two:2 matches","offscreen:outside of the viewport","shadow:Consent","iframe:Consent",
         "transient:","slow:","explicit:Consent","fill:not enabled","check:not enabled","hover:Consent",
         "press:attached","expect:not visible","registry:[0]<button role=dialog>","timers:","globals:","shape:",
-        "same:","popup:","both:","waitPopup:")) {
+        "same:","sameText:","sameLabel:","sameSelector:","clearGone:","popup:","both:","waitPopup:")) {
       String scenario=row.substring(0,row.indexOf(':')), reason=row.substring(row.indexOf(':')+1);
       Output out=probe(script,"--arg","scenario="+scenario);
       String label=scenario+": "+out.text;
@@ -53,15 +53,23 @@ public class LiveBridgeTest {
       int ms=data.getIntValue("ms");
       String error=data.getString("error");
       assertTrue(label,reason.isEmpty() ? error.isEmpty() : error.contains(reason) && !error.contains("\n"));
-      boolean clicked=Set.of("transient","slow","same","popup","both","waitPopup").contains(scenario);
+      boolean clicked=scenario.startsWith("same") || Set.of("transient","slow","popup","both","waitPopup").contains(scenario);
       assertEquals(label,clicked ? "[1,0]" : "[0,0]",data.getJSONArray("counts").toString());
       assertTrue(label,ms<9000);
       switch (scenario) {
         case "dialog","registry","iframe","shadow" -> assertTrue(label,ms<5000 && error.contains("intercepts pointer events"));
         case "explicit" -> assertTrue(label,ms>=3400);
-        case "same","both","popup" -> {
+        case "clearGone" -> {
+          assertTrue(label,ms<3000);
+          assertEquals(label,"[null,\"cleared\",0]",data.getJSONArray("result").toString());
+        }
+        case "sameLabel" -> {
+          assertTrue(label,ms<3000);
+          assertEquals(label,"/changed",data.getString("path"));
+        }
+        case "same","sameText","sameSelector","both","popup" -> {
           JSONObject result=data.getJSONObject("result");
-          boolean popup=!scenario.equals("same"), navigated=!scenario.equals("popup");
+          boolean popup=!scenario.startsWith("same"), navigated=!scenario.equals("popup");
           assertTrue(label,ms<3000);
           assertEquals(label,popup,result.getBooleanValue("newTabOpened"));
           assertEquals(label,navigated,result.getBooleanValue("sameTabNavigated"));

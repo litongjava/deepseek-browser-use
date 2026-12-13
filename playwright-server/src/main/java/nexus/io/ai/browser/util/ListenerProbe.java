@@ -201,7 +201,7 @@ public final class ListenerProbe {
    * {@code readbackError: Timeout 30000ms exceeded.} + {@code consumed: unknown}。
    * 用 {@code frame.evaluate} 现场重新查询既读得到新节点,也**不会等**。
    *
-   * @param elementScript 解析元素的 JS 表达式;为 null 时才退回 Locator(可能等到超时)
+   * @param elementScript JS expression for the element, or null for the locator fallback
    */
   private static Object evaluateTraces(Locator locator, Frame frame, String elementScript) {
     if (frame != null && elementScript != null && !elementScript.isBlank()) {
@@ -212,14 +212,8 @@ public final class ListenerProbe {
         // 现场解析失败(元素真的没了 / frame 没了)再退回 Locator 试一次
       }
     }
-    if (locator == null || locator.count() == 0) {
-      return null;
-    }
-    Object raw = locator.first().evaluate(FRAMEWORK_TRACES);
-    if (!(raw instanceof Map)) {
-      throw new PlaywrightException("页面没有返回探测结果");
-    }
-    return raw;
+    // The input can disappear between count() and evaluate() after file selection.
+    return locator == null ? null : locator.first().evaluateAll("([el]) => (" + FRAMEWORK_TRACES + ")(el)");
   }
 
   /**

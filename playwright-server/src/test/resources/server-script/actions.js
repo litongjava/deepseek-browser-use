@@ -29,12 +29,16 @@ await page.evaluate(({scenario, button, blocker}) => {
       document.querySelector('iframe').srcdoc=button+blocker;
       break;
     case 'fill': document.body.innerHTML='<input id=target disabled>'; break;
+    case 'clearGone':
+      document.body.innerHTML='<input id=target value=sample oninput="document.title=this.value || \'cleared\'; this.remove()">';
+      break;
     case 'check': document.body.innerHTML='<input id=target type=checkbox disabled>'; break;
     case 'press': b.remove(); break;
-    case 'same': case 'popup': case 'both': case 'waitPopup':
+    case 'same': case 'sameText': case 'sameLabel': case 'sameSelector': case 'popup': case 'both': case 'waitPopup':
+      if (scenario === 'sameLabel') b.setAttribute('aria-label','Submit');
       b.addEventListener('click', () => {
-        if (scenario !== 'same') window.open('/popup');
-        if (scenario === 'same' || scenario === 'both') location.assign('/changed');
+        if (!scenario.startsWith('same')) window.open('/popup');
+        if (scenario.startsWith('same') || scenario === 'both') location.assign('/changed');
       });
   }
 }, {scenario,button,blocker});
@@ -45,6 +49,16 @@ const start = Date.now();
 let error='', result;
 try {
   switch (scenario) {
+    case 'sameText': result=(await browserUse.run('click_element_by_text',{text:'Submit',expectPopup:true})).data; break;
+    case 'sameSelector': result=(await browserUse.clickElementBySelector({selector:'#target',expectPopup:true})).data; break;
+    case 'sameLabel':
+      await page.getByLabel('Submit').click();
+      await page.waitForURL(url+'changed');
+      break;
+    case 'clearGone': {
+      const cleared=await browserUse.run('clear_text',{selector:'#target'});
+      result=[cleared.data?.value ?? null,await page.title(),await loc.count()]; break;
+    }
     case 'same': case 'popup': case 'both':
       result=(await browserUse.clickElementByIndex({index:0,expectPopup:true})).data; break;
     case 'registry': result=(await browserUse.clickElementBySelector({selector:'#target'})).data; break;

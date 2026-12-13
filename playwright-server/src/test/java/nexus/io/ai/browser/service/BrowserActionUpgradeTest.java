@@ -13,12 +13,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 import com.jfinal.kit.Kv;
+import com.microsoft.playwright.ConsoleMessage;
 import com.sun.net.httpserver.HttpServer;
 
 import nexus.io.ai.browser.upload.UploadStore;
@@ -317,6 +319,33 @@ public class BrowserActionUpgradeTest {
   }
 
   // ==================== 隐藏 file input 的上传 ====================
+
+  @Test
+  public void uploadReadbackWithoutSnapshotDoesNotWaitForRemovedInput() {
+    open();
+    BrowserInstance instance = service.getInstance(id);
+    instance.page.setContent("""
+        <input type=file onchange="document.title=this.files[0].name; this.remove(); console.log('consumed')">
+        """);
+    data(service.getBrowserState(id, false, 0));
+    // Invalidate the snapshot between dispatch and both locator-based readbacks.
+    Consumer<ConsoleMessage> invalidate = message -> {
+      if ("consumed".equals(message.text())) { instance.domState = null; }
+    };
+    instance.page.onConsoleMessage(invalidate);
+    try {
+      long start = System.nanoTime();
+      Kv result = data(service.uploadFile(id, 0, markFile.toString()));
+      assertTrue(result.toString(), System.nanoTime() - start < 3_000_000_000L);
+      assertNull(instance.domState);
+      assertEquals(markFile.getFileName().toString(), instance.page.title());
+      assertEquals(true, result.get("elementGone"));
+      assertEquals("unknown", result.get("consumed"));
+    } finally {
+      instance.page.offConsoleMessage(invalidate);
+      instance.domState = null;
+    }
+  }
 
   @Test
   public void uploadBySelectorWorksOnHiddenFileInput() {
