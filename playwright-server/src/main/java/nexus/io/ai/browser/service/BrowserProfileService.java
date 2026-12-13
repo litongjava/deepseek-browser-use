@@ -12,6 +12,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.LinkOption;
 import java.nio.file.FileVisitResult;
@@ -139,11 +140,7 @@ public class BrowserProfileService {
   }
 
   static void requireIdle(Path root) {
-    for (String lock : List.of("SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile")) {
-      if (Files.exists(root.resolve(lock), LinkOption.NOFOLLOW_LINKS)) {
-        throw new IllegalStateException("Profile has a lock marker; close Chrome and resolve stale locks first: " + root);
-      }
-    }
+    requireNoLockMarkers(root);
     if (ChromeBrowser.profileInUse(root)) {
       throw new IllegalStateException("Profile is in use; close its browser first: " + root);
     }
@@ -161,6 +158,74 @@ public class BrowserProfileService {
           throw new IllegalStateException("Chrome may be using the default profile; close Chrome before continuing");
         }
       }
+    }
+  }
+
+  private static final String UNKNOWN_LOCK = "status unknown. Check for browsers using this profile on all hosts or use another profile.";
+  private static final Pattern LINUX_LOCK_OWNER = Pattern.compile("([A-Za-z0-9][A-Za-z0-9._-]{0,63})-([1-9][0-9]{0,6})");
+
+  private static void requireNoLockMarkers(Path root) {
+    List<String> markers = new ArrayList<>();
+    boolean allLinks = true;
+    for (String name : List.of("SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile")) {
+      try {
+        BasicFileAttributes attributes = Files.readAttributes(root.resolve(name), BasicFileAttributes.class,
+            LinkOption.NOFOLLOW_LINKS);
+        markers.add(name);
+        allLinks &= attributes.isSymbolicLink();
+      } catch (NoSuchFileException absent) {
+        // Only a missing directory entry is evidence of absence, not a failed lookup.
+      } catch (IOException | SecurityException e) {
+        throw new IllegalStateException("Cannot inspect profile lock marker " + name
+            + ": status unknown. Check directory permissions or use another profile.");
+      }
+    }
+    if (!markers.isEmpty()) {
+      String hint = UNKNOWN_LOCK;
+      if (allLinks && markers.equals(List.of("SingletonLock", "SingletonCookie", "SingletonSocket"))
+          && "Linux".equalsIgnoreCase(EnvUtils.get("os.name", ""))) {
+        hint = linuxLockHint(root.resolve("SingletonLock"));
+      }
+      throw new IllegalStateException("Profile lock (" + String.join(", ", markers) + "): " + hint);
+    }
+  }
+
+  private static String linuxLockHint(Path lock) {
+    try {
+      // The link text is a host-PID token, not a path. Never resolve the links or probe the socket.
+      Matcher owner = LINUX_LOCK_OWNER.matcher(Files.readSymbolicLink(lock).toString());
+      if (!owner.matches()) {
+        return UNKNOWN_LOCK;
+      }
+      if (!owner.group(1).equals(kernelValue("hostname"))) {
+        return "status unknown (host mismatch). Check the original host or use another profile.";
+      }
+      String pid = owner.group(2);
+      if (Integer.parseInt(pid) >= Integer.parseInt(kernelValue("pid_max"))) {
+        return UNKNOWN_LOCK;
+      }
+      // Only check the named PID directory. Visibility in this namespace cannot establish ownership.
+      try {
+        if (Files.readAttributes(Path.of("/proc", pid), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory()) {
+          return "possibly in use (local PID exists but may be reused). Close any browser using this profile normally.";
+        }
+      } catch (NoSuchFileException absent) {
+        return "possibly stale (local PID not found). Verify all browsers using this profile have exited; use another profile if unsure.";
+      }
+    } catch (IOException | SecurityException | NumberFormatException | UnsupportedOperationException e) {
+      // Unreadable or changing evidence must not expose paths or relax the refusal.
+    }
+    return UNKNOWN_LOCK;
+  }
+
+  private static String kernelValue(String name) throws IOException {
+    // Some zero-size procfs entries return only one byte via Files.readString. Allow a full Linux hostname plus newline.
+    try (InputStream input = Files.newInputStream(Path.of("/proc/sys/kernel", name), LinkOption.NOFOLLOW_LINKS)) {
+      String value = new String(input.readNBytes(66), StandardCharsets.US_ASCII);
+      if (!value.endsWith("\n")) {
+        throw new IOException("Incomplete kernel value");
+      }
+      return value.substring(0, value.length() - 1);
     }
   }
 
