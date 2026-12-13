@@ -15,10 +15,13 @@ const complete = value => {
   timers.clear();
   bridge('complete', json);
 };
+// A script can catch a bridge error and copy its public code and step onto an unrelated error.
+const callFailures = new WeakMap();
+const failedCallStep = callFailures.get.bind(callFailures);
 const fail = error => {
   const frames=String(error?.stack || '').split('\n');
   const frame=frames.find(s=>/^\s*at .*<input>:\d+/.test(s));
-  complete({ok: false, code: String(error?.code || 'SCRIPT_ERROR'),
+  complete({ok: false, code: String(error?.code || 'SCRIPT_ERROR'), callStep: failedCallStep(error),
     message: String(error?.message ?? error).slice(0, 600), frame: frame?.trim().slice(0,160), step: Number(error?.step) || 0});
 };
 globalThis.setTimeout = (fn, delay=0, ...args) => {
@@ -44,7 +47,8 @@ for (const [key,expr] of Object.entries({location:'location.href',document:'docu
   Object.defineProperty(globalThis,key,{get:hint,set:hint});
 }
 try {
-  installBindings({...defaultCatalog,...input}, json => bridge('step', json), json => bridge('suggest',json));
+  installBindings({...defaultCatalog,...input}, json => bridge('step', json), json => bridge('suggest',json),
+    callFailures.set.bind(callFailures));
   let source = input.code;
   const program = acorn.parse(source, {ecmaVersion: 'latest', allowReturnOutsideFunction: true,
     allowAwaitOutsideFunction: true});

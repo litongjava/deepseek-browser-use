@@ -10,6 +10,10 @@ import java.util.function.*;
 
 /** A handle table lives exactly as long as one script. The root follows the task's active tab. */
 public final class PlaywrightCall {
+  public static final class NewPageRefused extends IllegalArgumentException {
+    private NewPageRefused() { super("context.newPage() is outside this task's scope."); }
+  }
+
   private final Supplier<Page> current;
   private final Predicate<Page> owns;
   private final long task;
@@ -81,7 +85,10 @@ public final class PlaywrightCall {
           loc?LocatorAssertions.class:PageAssertions.class,javaName,args));
     }
     if (api == null || !PlaywrightSurface.group(api).equals(group)) { throw new IllegalArgumentException("Incorrect script receiver: "+group); }
-    if (!PlaywrightSurface.scopeAllows(api,name)) { throw new IllegalArgumentException(method+" affects the shared browser outside this task; use task lifecycle commands"); }
+    if (!PlaywrightSurface.scopeAllows(api,name)) {
+      if (api == BrowserContext.class && name.equals("newPage")) { throw new NewPageRefused(); }
+      throw new IllegalArgumentException(method+" affects the shared browser outside this task; use task lifecycle commands");
+    }
     if (!PlaywrightSurface.NAMES.get(group).contains(name)) { throw new IllegalArgumentException("Unknown Playwright member: "+method); }
     if (receiver instanceof BrowserContext ctx && name.equals("pages")) { return pack(ctx.pages().stream().filter(owns).toList()); }
     if (name.equals("setViewportSize") && args.size()==1) {

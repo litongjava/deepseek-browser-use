@@ -1,8 +1,12 @@
-function installBindings(input, hostStep, suggest) {
+function installBindings(input, hostStep, suggest, recordFailure) {
   const handlers = new Map();
   let handling = false;
   const finish = reply => {
-    if (!reply.ok) throw Object.assign(new Error(reply.message), {code: reply.code, step: reply.step});
+    if (!reply.ok) {
+      const error = Object.assign(new Error(reply.message), {code: reply.code, step: reply.step});
+      recordFailure(error, reply.step);
+      throw error;
+    }
     return reply.value;
   };
   const send = packet => JSON.parse(hostStep(JSON.stringify(packet)));

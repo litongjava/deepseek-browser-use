@@ -1,6 +1,7 @@
 package nexus.io.ai.browser.service;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -24,6 +25,7 @@ final class ScriptSession {
   private final JSONObject params;
   private final long deadlineNanos;
   private final List<Kv> steps = new CopyOnWriteArrayList<>();
+  private final BitSet newPageRefusals = new BitSet();
   private final List<String> logs = new ArrayList<>();
   private volatile Kv active;
   private volatile boolean exhausted;
@@ -56,6 +58,13 @@ final class ScriptSession {
     }
     boolean ok = result.getBooleanValue("ok") && !exhausted;
     String message = exhausted ? "Maximum of 200 steps exceeded" : safe(ScriptDiagnostic.message(result.getString("message")));
+    if (!ok && !exhausted && "SCRIPT_CALL_FAILED".equals(result.getString("code"))) {
+      int step = result.getIntValue("callStep");
+      if (step > 0 && step == result.getIntValue("step") && newPageRefusals.get(step)) {
+        // Only fixed advice may follow redaction, never text supplied by the guest.
+        message += " Use await browserUse.newTab() instead.";
+      }
+    }
     RespBodyVo response = ok ? RespBodyVo.ok() : RespBodyVo.fail(message);
     Kv data = Kv.by("result", result.get("result")).set("logs", logs);
     if (playwright != null) { data.set("artifacts",playwright.artifacts()); }
@@ -134,6 +143,10 @@ final class ScriptSession {
       } else { registry(method,args,reply); }
       reply.putIfAbsent("ok", true);
     } catch (RuntimeException error) {
+      if (error instanceof PlaywrightCall.NewPageRefused) {
+        newPageRefusals.set(number);
+        entry.set("params", Kv.by("values", "[redacted]"));
+      }
       String message = hidden || privateValue ? "[redacted]" : target == null ? ScriptDiagnostic.message(error.getMessage())
           : ScriptDiagnostic.failure(method,target,args.getJSONArray("args"),error);
       reply = JSONObject.of("ok",false,"code","SCRIPT_CALL_FAILED","message",safe(message));
