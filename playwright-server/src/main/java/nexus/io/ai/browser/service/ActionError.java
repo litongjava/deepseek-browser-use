@@ -243,6 +243,48 @@ public final class ActionError {
         || text.contains("page_navigating");
   }
 
+  private static final Pattern STRICT = Pattern.compile("resolved to (\\d+) elements?");
+  private static final Pattern HIT_TAG = Pattern.compile("<([a-zA-Z][a-zA-Z0-9-]{0,40})\\b");
+  private static final Pattern WAIT_LOCATOR = Pattern.compile("waiting for (?:locator|getBy\\w+|frameLocator)\\(");
+
+  static boolean dispatched(String message) {
+    return message.contains("click action done") || message.contains("waiting for scheduled navigations");
+  }
+
+  /** Extract only known actionability evidence. Call logs may include input values and entire DOM fragments. */
+  public static String actionReason(String message, String blocker) {
+    if (message == null || message.startsWith("[ELEMENT_OBSCURED]")) { return null; }
+    if (dispatched(message)) { return "action dispatched; waiting for navigation; do not repeat the action"; }
+    if (message.contains("strict mode violation")) {
+      Matcher matches = STRICT.matcher(message);
+      return "strict mode violation: " + (matches.find() ? matches.group(1) : "multiple")
+          + " matches; expected exactly one element";
+    }
+    String reason = null;
+    for (String line : message.split("\\R")) {
+      if (line.contains("intercepts pointer events")) {
+        Matcher tag = HIT_TAG.matcher(line);
+        String source = blocker != null ? blocker : tag.find() ? "<"+tag.group(1)+">" : "another element";
+        reason = source + " intercepts pointer events; waiting for target to receive pointer events";
+      } else if (line.contains("element is not stable")) {
+        reason = "element is not stable; waiting for a stable position";
+      } else if (line.contains("element is not visible")) {
+        reason = "element is not visible; waiting for visible";
+      } else if (line.contains("element is not enabled") || line.contains("element is disabled")) {
+        reason = "element is not enabled; waiting for enabled";
+      } else if (line.contains("element is not editable")) {
+        reason = "element is not editable; waiting for editable";
+      } else if (line.contains("outside of the viewport") || line.contains("outside the viewport")) {
+        reason = "element is outside of the viewport; waiting for it to scroll into view";
+      } else if (line.contains("element was detached") || line.contains("element is not attached")) {
+        reason = "element detached; waiting for attached";
+      } else if (reason == null && WAIT_LOCATOR.matcher(line).find()) {
+        reason = "waiting for locator to resolve to an attached element";
+      }
+    }
+    return reason;
+  }
+
   public static String code(String message) {
     String text = message == null ? "" : message.toLowerCase(Locale.ROOT);
     // 放在最前面:这一族措辞很独特,而且「是不是伪故障」比「元素怎么了」更该先告诉调用方
@@ -271,6 +313,10 @@ public final class ActionError {
     if (netErrorFromMessage(text) != null || text.contains("network_error")) {
       return NETWORK_ERROR;
     }
+    if (dispatched(text) || text.contains("action_uncertain")) { return ACTION_UNCERTAIN; }
+    if (text.contains("element is not stable")) { return "ELEMENT_UNSTABLE"; }
+    if (text.contains("outside of the viewport")) { return "ELEMENT_OUTSIDE_VIEWPORT"; }
+    if (text.contains("strict mode violation")) { return "AMBIGUOUS_LOCATOR"; }
     if (text.contains("element_read_only") || text.contains("read-only") || text.contains("readonly"))
       return "ELEMENT_READ_ONLY";
     if (text.contains("element_disabled") || text.contains("not enabled") || text.contains("element is disabled"))
@@ -364,7 +410,12 @@ public final class ActionError {
   }
 
   public static String describe(String action, String message) {
+    if (message != null && message.startsWith("[ELEMENT_OBSCURED]")) { return action + " 失败：" + message; }
     String code = code(message);
+    String evidence = actionReason(message, null);
+    if (evidence != null && (code.startsWith("ELEMENT_") || code.equals("AMBIGUOUS_LOCATOR") || code.equals("ACTION_TIMEOUT") || code.equals(ACTION_UNCERTAIN))) {
+      return action + " 失败：[" + code + "] " + evidence;
+    }
     String reason;
     switch (code) {
     case "ELEMENT_READ_ONLY":

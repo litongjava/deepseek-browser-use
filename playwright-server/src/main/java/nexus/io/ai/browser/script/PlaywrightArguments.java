@@ -64,7 +64,7 @@ final class PlaywrightArguments {
       catch (InvocationTargetException e) {
         Throwable cause = e.getCause();
         if (cause instanceof RuntimeException runtime) { throw runtime; }
-        if (cause instanceof AssertionError assertion) { throw new IllegalArgumentException(assertion.getMessage()); }
+        if (cause instanceof AssertionError assertion) { throw new IllegalArgumentException(assertion.getMessage(),assertion); }
         throw new IllegalStateException(cause);
       } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }

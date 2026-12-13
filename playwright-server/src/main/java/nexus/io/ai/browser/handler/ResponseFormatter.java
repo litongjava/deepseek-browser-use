@@ -88,6 +88,7 @@ public final class ResponseFormatter {
         || "hover_and_click".equals(method))) {
       for (String key : new String[] { "urlBefore", "urlAfter", "tabCountBefore", "tabCountAfter", "textLengthBefore",
           "textLengthAfter", "outerHtml" }) {
+        if ("urlAfter".equals(key) && Boolean.TRUE.equals(original.get("sameTabNavigated"))) { continue; }
         result.remove(key);
       }
     }

@@ -13,8 +13,15 @@ public final class ScriptSchema {
   private static final JSONObject TYPES = new JSONObject();
   public static final String DECLARATIONS;
   public static final String MEMBERS;
+  private static final String RETURN_SHAPE="// const r = await browserUse.getTitle(); return r -> .data.title; return {r} -> .r.data.title. With --state prefix .result.\n";
   static {
-    StringBuilder spec = new StringBuilder("type Params = Record<string, unknown>;\n"
+    StringBuilder spec = new StringBuilder(RETURN_SHAPE
+        + "// Playwright actions default to 6500 ms (stable covers fail sooner); explicit timeouts, navigation and waits are unchanged.\n"
+        + "// Before clicking: const pending = page.waitForEvent('popup'); after clicking: const popup = await pending. Registry expectPopup can return sameTabNavigated + urlAfter.\n"
+        + "// Use page.evaluate for window/document/location. Timers run only within the remaining script time.\n"
+        + "declare function setTimeout(fn: (...args: any[]) => void, delay?: number, ...args: any[]): number;\n"
+        + "declare function clearTimeout(id: number): void;\n"
+        + "type Params = Record<string, unknown>;\n"
         + "interface Envelope { ok: boolean; code: number; data: any; msg?: string }\n"
         + "interface BrowserUse {\n  args: Params; log(...values: unknown[]): void; methods(): Params[];\n"
         + "  help(method?: string): string; requests(filter?: string | Params): Params[];\n"
@@ -32,13 +39,17 @@ public final class ScriptSchema {
       String sig = "(params" + (fields.contains("!") ? ": " : "?: ") + params + " & ScriptOptions): Envelope;";
       String camel = java.util.regex.Pattern.compile("_([a-z])").matcher(name).replaceAll(m -> m.group(1).toUpperCase(java.util.Locale.ROOT));
       String both = "  " + name + sig + (camel.equals(name) ? "" : "\n  " + camel + sig);
-      TYPES.put(name, both);
+      TYPES.put(name, RETURN_SHAPE + both);
       spec.append(both).append('\n');
     }
     spec.append("}\ndeclare const browserUse: BrowserUse;\ninterface ScriptOptions { commandTimeoutMs?: number; sensitive?: boolean; expect?: Params; precondition?: Params; readback?: string; snapshotVersion?: number | string }\n");
     for (String group : PlaywrightSurface.NAMES.keySet()) {
       spec.append("interface Script").append(cap(group)).append(" {\n");
       for (String name : PlaywrightSurface.NAMES.get(group)) {
+        if (group.equals("page") && name.equals("waitForEvent")) {
+          spec.append("  waitForEvent(event: 'popup', options?: {timeout?: number}): PromiseLike<ScriptPage>;\n");
+          continue;
+        }
         boolean property=(group.equals("page") || group.equals("context")) && List.of("request","keyboard","mouse","clock","touchscreen").contains(name);
         spec.append("  ").append(name).append(property ? ": Script"+cap(name.equals("request")?"apiRequest":name)+";\n" : "(...args: any[]): any;\n");
       }

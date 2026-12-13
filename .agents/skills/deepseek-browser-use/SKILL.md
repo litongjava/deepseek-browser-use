@@ -19,7 +19,10 @@ description: 使用 dsb 操作可见浏览器、读取网页、填表、验证�
 4. **验证业务结果。** `dsb -e 'await expect(page.locator("#status")).toHaveText("Saved"); return await page.locator("#status").innerText()'`。只有页面的业务后置条件才证明成功。
 5. **提取数据。** `dsb -e 'return await page.evaluate(() => Array.from(document.querySelectorAll("tbody tr"), r => r.innerText))' --out rows.json`。保留来源、观察时间、未知值和覆盖范围。
 6. **使用注册方法。** `dsb -e 'return (await browserUse.getRequests({failedOnly:true})).data'`。较长脚本用 `dsb script file.js --arg key=value`；每次调用只有一个 HTTP 命令，不要拆分为逐步网络往返。
+   `const r=await browserUse.getTitle()` 后，`return r` 读 `.data.title`，`return {r}` 读 `.r.data.title`；`--state` 时路径前加 `.result`。
 7. **查参数。** `dsb -e 'return browserUse.help("get_browser_state")' --raw`。`page`、locator 和 `expect` 使用 Playwright 命名；注册方法的 snake_case 和 camelCase 指向同一函数。失败时读步骤号和现场状态，不要把未确认的动作当作未执行。
+
+Playwright 动作默认 6.5 秒，持续遮挡会提前报出阻挡元素；显式超时、导航和等待不变。`setTimeout`/`clearTimeout` 受脚本剩余时间限制；页面全局变量写在 `page.evaluate` 内。点击前 `const pending=page.waitForEvent('popup')`，点击后 `await pending`；注册点击的 `expectPopup` 也可返回 `sameTabNavigated` 和 `urlAfter`，不要重击。
 
 ## 常用 browserUse 签名速查
 

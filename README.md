@@ -19,6 +19,10 @@ const snapshot = await browserUse.getBrowserState({includeElements: true});
 return snapshot.data;
 ```
 
+`return snapshot` keeps the command envelope (`.data`); `return {snapshot}` nests it (`.snapshot.data`). With `--state`, prefix either path with `.result`.
+
+Playwright actions default to 6.5 s and report the blocking state; stable covers can fail sooner. Explicit timeouts, navigation and waits are unchanged. Use `setTimeout`/`clearTimeout` within the script deadline and page globals inside `page.evaluate`. Arm `page.waitForEvent('popup')` before clicking, then await it. Registry `expectPopup` also reports `sameTabNavigated` and `urlAfter`; don't repeat the click.
+
 `browserUse.methods()` returns the live registry schema. `browserUse.help()` returns TypeScript declarations; pass a method name for a short signature. See **[Server scripts](docs/server-script.md)** for the API, limits, failure reports and trust boundary.
 
 ## Components and operations

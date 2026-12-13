@@ -4938,8 +4938,17 @@ public class PlaywrightService {
     return configured == null || Boolean.parseBoolean(configured);
   }
 
-  private static Locator.ClickOptions clickOptions() {
-    return new Locator.ClickOptions().setTimeout(actionTimeoutMs());
+  private static boolean scriptAction() {
+    CommandControl control = CommandControl.current();
+    return control != null && control.script != null;
+  }
+
+  private static void nativeClick(Locator locator, Integer timeoutMs) {
+    double budget = actionTimeoutMs(timeoutMs);
+    if (timeoutMs == null && scriptAction()) {
+      budget = ActionProbe.pointerTimeout(locator, budget);
+    }
+    locator.click(new Locator.ClickOptions().setTimeout(budget));
   }
 
   private static Locator.ClickOptions clickOptions(Integer timeoutMs) {
@@ -5008,6 +5017,7 @@ public class PlaywrightService {
     final Kv extra = new Kv();
     String mode = "native";
     String fallbackReason;
+    String blocker;
     String timeoutHint;
 
     /** 把当前状态写进与回执共享的 Kv */
@@ -5061,6 +5071,9 @@ public class PlaywrightService {
     String resolved = normalizeMode(mode);
     outcome.extra.set("requestedMode", resolved).set("coordinateSystem", "main-frame CSS pixels");
     boolean covered = recordBlocker(locator, outcome);
+    if (scriptAction() && covered && ("js".equals(resolved) || "mouse".equals(resolved))) {
+      throw ActionProbe.obscured(outcome.blocker);
+    }
     if ("js".equals(resolved)) {
       jsClick(locator);
       outcome.mode = "js";
@@ -5080,7 +5093,15 @@ public class PlaywrightService {
       nativeAction.run();
       outcome.mode = "native";
     } catch (PlaywrightException nativeFailure) {
-      if (!"auto".equals(resolved) || ActionError.isSpuriousDispatch(nativeFailure.getMessage())) {
+      String raw = nativeFailure.getMessage();
+      if (ActionError.isSpuriousDispatch(raw) || raw == null || raw.startsWith("[ELEMENT_OBSCURED]")) {
+        throw nativeFailure;
+      }
+      if ("ELEMENT_OBSCURED".equals(ActionError.code(raw))) {
+        throw ActionProbe.obscured(ActionProbe.blocker(ActionProbe.hitTest(locator)));
+      }
+      // A timeout can also arrive after dispatch, while waiting for navigation.
+      if (scriptAction() || !"auto".equals(resolved) || raw.contains("performing click action") || ActionError.dispatched(raw)) {
         throw nativeFailure;
       }
       CommandControl.checkpoint("fallback");
@@ -5088,7 +5109,7 @@ public class PlaywrightService {
       if (covered || recordBlocker(locator, outcome)) {
         // 不穿透弹窗点击背景提交按钮；页面可能在原生操作等待期间新增遮挡层。
         outcome.extra.set("mouseSkipped", "target-covered");
-        throw new PlaywrightException("ELEMENT_OBSCURED 目标被遮挡，auto 模式不穿透点击；请重新读取当前弹窗并定位控件");
+        throw ActionProbe.obscured(outcome.blocker);
       } else if (mouseFallbackEnabled() && mouseClick(locator)) {
         outcome.mode = "mouse";
       } else if (jsFallbackEnabled()) {
@@ -5112,6 +5133,7 @@ public class PlaywrightService {
    * @return 是否成功派发(拿不到盒子就返回 false,交给下一档)
    */
   private static boolean mouseClick(Locator locator) {
+    boolean dispatched = false;
     try {
       Locator target = locator.first();
       try {
@@ -5124,76 +5146,35 @@ public class PlaywrightService {
         return false;
       }
       CommandControl.checkpoint("mouse-dispatch");
+      dispatched = true;
       target.page().mouse().click(box.x + box.width / 2, box.y + box.height / 2);
       return true;
     } catch (PlaywrightException e) {
       // The click may already have been delivered. Do not fall through to a JS click.
-      if (ActionError.isSpuriousDispatch(e.getMessage())) {
+      if (dispatched || ActionError.isSpuriousDispatch(e.getMessage())) {
         throw e;
       }
       return false;
     }
   }
 
-  /** 目标中心点上实际命中的是谁——被覆盖层挡住是「点了没反应」的头号原因 */
-  private static final String JS_HIT_TEST = """
-      (self, point) => {
-        const describe = (el) => el ? {
-          tag: el.tagName,
-          id: el.id || null,
-          className: typeof el.className === 'string' ? el.className.slice(0, 120) : null,
-          text: (el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60)
-        } : null;
-        const hit = document.elementFromPoint(point[0], point[1]);
-        if (!hit) return { covered: false, reason: 'no-element-at-point' };
-        const isSelf = hit === self || self.contains(hit) || hit.contains(self);
-        return { covered: !isSelf, hit: describe(hit), target: describe(self) };
-      }
-      """;
-
   /** 命中测试:目标被别的元素盖住时把「谁盖的」写进回执 */
   private static boolean recordBlocker(Locator locator, ActionOutcome outcome) {
-    Kv probe = hitTest(locator);
-    if (probe == null || !Boolean.TRUE.equals(probe.getBoolean("covered"))) {
+    Map<?,?> probe = ActionProbe.hitTest(locator);
+    if (probe == null) {
       return false;
     }
+    outcome.blocker = ActionProbe.blocker(probe);
     outcome.extra.set("coveredBy", probe.get("hit")).set("coveredHint",
         "目标中心点上实际命中的是别的元素(常见:用户服务协议层、弹窗遮罩、叠起来的确认框),"
             + "auto 模式不会穿透遮挡层；调用 get_modals 检查 DOM 弹窗和 covers 候选遮罩（get_dialog 仅检查原生 alert/confirm），再定位目标");
     return true;
   }
 
-  /** @return 命中信息;元素不可见/拿不到盒子/脚本报错时返回 null(诊断失败不该影响动作) */
-  private static Kv hitTest(Locator locator) {
-    try {
-      Locator target = locator.first();
-      BoundingBox box = target.boundingBox();
-      if (box == null || box.width <= 0 || box.height <= 0) {
-        return null;
-      }
-      Object raw = target.evaluate(JS_HIT_TEST, List.of(box.x + box.width / 2, box.y + box.height / 2));
-      if (!(raw instanceof Map)) {
-        return null;
-      }
-      Kv probe = new Kv();
-      probe.putAll((Map<?, ?>) raw);
-      return probe;
-    } catch (PlaywrightException e) {
-      return null;
-    }
-  }
-
   /** 点击失败时附一句「被谁挡住了」,失败信息里直接给出原因 */
   private static String blockerSuffix(Locator locator) {
-    Kv probe = hitTest(locator);
-    if (probe == null || !Boolean.TRUE.equals(probe.getBoolean("covered"))) {
-      return "";
-    }
-    Object hit = probe.get("hit");
-    String description = hit instanceof Map ? String.valueOf(((Map<?, ?>) hit).get("text")) + " <"
-        + String.valueOf(((Map<?, ?>) hit).get("tag")) + " class=" + String.valueOf(((Map<?, ?>) hit).get("className"))
-        + ">" : String.valueOf(hit);
-    return "；目标中心点上实际命中的是别的元素:" + description + "(被遮挡；调用 get_modals 查看 DOM 弹窗和 covers，get_dialog 只检查原生 alert/confirm)";
+    String blocker = ActionProbe.blocker(ActionProbe.hitTest(locator));
+    return blocker == null ? "" : "；" + blocker + " intercepts pointer events";
   }
 
   private static void jsClick(Locator locator) {
@@ -5723,6 +5704,10 @@ public class PlaywrightService {
     } catch (PlaywrightException e) {
       failure = e;
     }
+    // Never replay a click to find out what happened.
+    if (scriptAction() || action.contains("click") || ActionError.dispatched(String.valueOf(failure.getMessage()))) {
+      return actionErrorOrEffect(action, before, inst, probeFrame, failure, actionFailure(action, failure) + " (index=" + index + ")");
+    }
     sleepQuietly(300);
     try {
       consumer.accept(locator);
@@ -6221,7 +6206,7 @@ public class PlaywrightService {
     return withInstance(browserId, "没有找到对应的浏览器实例：" + browserId, inst -> {
       ActionOutcome outcome = new ActionOutcome();
       return indexAction(inst, index, "click_element_by_index", CLICKABLE_SELECTOR,
-          (locator) -> clickWithMode(locator, mode, outcome, () -> locator.click(clickOptions(timeoutMs))), true,
+          (locator) -> clickWithMode(locator, mode, outcome, () -> nativeClick(locator,timeoutMs)), true,
           outcome.extra);
     });
   }
@@ -6238,22 +6223,46 @@ public class PlaywrightService {
     }
   }
 
+  /** Observe commits on the original tab only, including reloads and delayed navigation. */
+  static final class NavigationWatch implements AutoCloseable {
+    private final Page source;
+    private volatile boolean committed;
+    private final Consumer<Frame> listener;
+
+    NavigationWatch(Page page) {
+      source = page;
+      listener = frame -> { if (frame == source.mainFrame()) { committed = true; } };
+      source.onFrameNavigated(listener);
+    }
+
+    public void close() { source.offFrameNavigated(listener); }
+  }
+
   /**
    * Looks for a tab opened by the click that just finished and makes it the current page.
    *
    * <p>A receipt that changed nothing is exactly when a caller is tempted to click again, while window.open after an
    * API call can take seconds. So an unchanged click always gets a short extra watch, and expectPopup waits longer.
    *
-   * @return false only when a tab was explicitly expected and never appeared
+   * @return false only when neither an expected tab nor same-tab navigation appeared
    */
-  public boolean watchNewTab(Long browserId, int tabCountBefore, Kv data, boolean expect, Integer timeoutMs) {
+  boolean watchNewTab(Long browserId, int tabCountBefore, Kv data, boolean expect, Integer timeoutMs, NavigationWatch navigation) {
     BrowserInstance inst = INSTANCES.get(browserId);
     if (inst == null || inst.externalBrowser != null || tabCountBefore < 0) {
       return !expect;
     }
     boolean unchanged = Boolean.FALSE.equals(data.getBoolean("changed"));
     long window = timeoutMs != null ? timeoutMs : expect ? 10000 : unchanged ? 2500 : 0;
-    Page opened = awaitNewTab(inst, tabCountBefore, window);
+    long start = System.nanoTime();
+    Page opened = awaitNewTab(inst, tabCountBefore, window, navigation);
+    if (navigation != null && navigation.committed) {
+      data.set("sameTabNavigated",true).set("urlAfter",safeUrl(navigation.source)).set("changed",true).set("changeStatus","observed");
+      data.remove("hint");
+      if (opened == null) {
+        data.set("newTabOpened",false).set("popupWatchMs",(System.nanoTime()-start)/1_000_000);
+        return true;
+      }
+    }
     if (opened != null) {
       describeNewTab(inst, opened, data);
       // The receipt was computed before the tab arrived; "nothing changed yet" is no longer true.
@@ -6275,12 +6284,16 @@ public class PlaywrightService {
     return !expect;
   }
 
-  private static Page awaitNewTab(BrowserInstance inst, int tabCountBefore, long windowMs) {
+  private static Page awaitNewTab(BrowserInstance inst, int tabCountBefore, long windowMs, NavigationWatch navigation) {
     long deadline = System.currentTimeMillis() + windowMs;
     while (true) {
       List<Page> pages = pagesOf(inst);
       if (pages.size() > tabCountBefore) {
         return pages.get(pages.size() - 1);
+      }
+      if (navigation != null && navigation.committed) {
+        // Give a concurrent window.open a short chance to deliver its page event; never click again.
+        deadline = Math.min(deadline, System.currentTimeMillis() + 200);
       }
       if (System.currentTimeMillis() >= deadline) {
         return null;
@@ -6327,7 +6340,7 @@ public class PlaywrightService {
       int before = baseline != null ? baseline : pagesOf(inst).size();
       long window = (long) timeoutMillis(timeoutSeconds);
       long startedAt = System.currentTimeMillis();
-      Page opened = awaitNewTab(inst, before, window);
+      Page opened = awaitNewTab(inst, before, window, null);
       Kv data = Kv.by("baseline", before).set("waitedMs", System.currentTimeMillis() - startedAt);
       if (opened == null) {
         RespBodyVo failure = RespBodyVo.fail("[" + ActionError.POPUP_NOT_OPENED + "] wait_for_new_tab 失败：" + window + " 毫秒内没有新页签");
@@ -8671,11 +8684,11 @@ public class PlaywrightService {
       outcome.extra.set(resolved.describe());
       try {
         Locator locator = target;
-        clickWithMode(locator, mode, outcome, () -> locator.click(clickOptions(timeoutMs)));
+        clickWithMode(locator, mode, outcome, () -> nativeClick(locator,timeoutMs));
       } catch (PlaywrightException e) {
         return actionErrorOrEffect("click_element_by_selector", before, inst, probeFrame, e,
             locateFailure("click_element_by_selector", "选择器 " + selector + frameSuffix(frame), e)
-                + resolved.failureSuffix() + blockerSuffix(target));
+                + resolved.failureSuffix());
       }
       return okWithReceipt(before, inst, "click_element_by_selector", outcome.extra, probeFrame);
     });
@@ -8754,7 +8767,7 @@ public class PlaywrightService {
         info.set(hit.describeMatch());
         ActionOutcome outcome = new ActionOutcome();
         try {
-          clickWithMode(hit.locator, mode, outcome, () -> hit.locator.click(clickOptions(timeoutMs)));
+          clickWithMode(hit.locator, mode, outcome, () -> nativeClick(hit.locator,timeoutMs));
         } catch (PlaywrightException e) {
           return actionErrorOrEffect("click_element_by_text", before, inst, null, e,
               locateFailure("click_element_by_text", "文本 " + text, e));
@@ -9060,7 +9073,7 @@ public class PlaywrightService {
       Kv before = stateProbe(inst);
       ActionOutcome outcome = new ActionOutcome();
       try {
-        clickWithMode(locator, mode, outcome, () -> locator.click(clickOptions(timeoutMs)));
+        clickWithMode(locator, mode, outcome, () -> nativeClick(locator,timeoutMs));
       } catch (PlaywrightException e) {
         return actionErrorOrEffect("click_element_by_role", before, inst, null, e,
             locateFailure("click_element_by_role", "role " + role, e));
@@ -9120,7 +9133,7 @@ public class PlaywrightService {
       try {
         locator.hover(new Locator.HoverOptions().setTimeout(actionTimeoutMs()));
         sleepQuietly(hoverDelayMs == null ? 300 : hoverDelayMs);
-        clickWithMode(locator, mode, outcome, () -> locator.click(clickOptions()));
+        clickWithMode(locator, mode, outcome, () -> nativeClick(locator,null));
       } catch (PlaywrightException e) {
         return actionErrorOrEffect("hover_and_click", before, inst, null, e,
             locateFailure("hover_and_click", target, e));

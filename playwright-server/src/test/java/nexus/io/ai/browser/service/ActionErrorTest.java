@@ -1,9 +1,25 @@
 package nexus.io.ai.browser.service;
 
 import static org.junit.Assert.*;
+import java.util.Map;
+import nexus.io.ai.browser.script.ScriptDiagnostic;
 import org.junit.Test;
 
 public class ActionErrorTest {
+  @Test public void lastActionabilityEvidenceWinsWithoutCopyingPageOrInput() {
+    String log="Timeout 30000ms exceeded.\nCall log:\nwaiting for locator('#private')\n"
+        +"element is not visible\n<div data-secret='private'>Private</div> intercepts pointer events";
+    assertEquals("<div> intercepts pointer events; waiting for target to receive pointer events",
+        ScriptDiagnostic.message(log));
+    assertTrue(ActionError.actionReason(log+"\nclick action done",null).contains("do not repeat"));
+    assertEquals(ActionError.ACTION_UNCERTAIN,ActionError.code(log+"\nclick action done"));
+    assertTrue(ActionError.actionReason("waiting for getByRole('button')",null).contains("attached"));
+    assertEquals("strict mode violation: 2 matches; expected exactly one element",
+        ActionError.actionReason("strict mode violation: locator('private') resolved to 2 elements:\n1) <input>",null));
+    assertEquals("[3]<button role=dialog>",ActionProbe.blocker(Map.of("hit",
+        Map.of("index",3,"tag","BUTTON","role","dialog","name","token=private"))));
+  }
+
   @Test public void timeoutCallLogPreservesActualCause() {
     String prefix = "Timeout 5000ms exceeded.\nCall log:\n";
     assertEquals("ELEMENT_NOT_EDITABLE", ActionError.code(prefix + "element is not editable"));

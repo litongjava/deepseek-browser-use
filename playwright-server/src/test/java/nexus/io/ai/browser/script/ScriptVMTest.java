@@ -35,6 +35,37 @@ public class ScriptVMTest {
     assertTrue(out.toString(), out.getString("result").contains("did you mean getBrowserState"));
   }
 
+  @Test public void timerOrderCancellationAndLifetime() {
+    JSONObject out=ScriptVM.execute(input("""
+        const events=[];
+        const id=setTimeout(()=>events.push('cancelled'),0); clearTimeout(id);
+        setTimeout(()=>browserUse.read(),60000);
+        setTimeout(v=>events.push(v),0,1);
+        await new Promise(resolve=>setTimeout(resolve,30));
+        return events;
+        """),request -> { throw new AssertionError("callback after return"); });
+    assertEquals(out.toString(),"[1]",out.getString("result"));
+    JSONObject over=ScriptVM.execute(input("await new Promise(r=>setTimeout(r,5000))").fluentPut("timeoutMs",2000),null);
+    assertFalse(over.getBooleanValue("ok"));
+    assertTrue(over.toString(),over.getString("message").contains("remaining script timeout"));
+  }
+
+  @Test public void interruptCancelsTimerBeforeCallback() throws Exception {
+    CountDownLatch pending=new CountDownLatch(1);
+    AtomicInteger calls=new AtomicInteger();
+    Thread worker=new Thread(() -> {
+      try {
+        ScriptVM.execute(input("await browserUse.read(); await new Promise(r=>setTimeout(r,60000)); await browserUse.read()"), request -> {
+          calls.incrementAndGet(); pending.countDown(); return JSONObject.of("ok",true);
+        });
+      } catch (RuntimeException cancelled) { /* VM interrupted. */ }
+    });
+    worker.setDaemon(true); worker.start();
+    assertTrue(pending.await(15,TimeUnit.SECONDS));
+    worker.interrupt(); worker.join(3000);
+    assertFalse(worker.isAlive()); assertEquals(1,calls.get());
+  }
+
   @Test public void interruptStopsGuestWithoutFurtherCallbacks() throws Exception {
     CountDownLatch started = new CountDownLatch(1);
     Thread worker = new Thread(() -> {

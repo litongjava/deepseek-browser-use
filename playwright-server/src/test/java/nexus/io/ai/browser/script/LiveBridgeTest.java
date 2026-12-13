@@ -1,6 +1,7 @@
 package nexus.io.ai.browser.script;
 
 import static org.junit.Assert.*;
+import com.alibaba.fastjson2.JSONObject;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.io.InputStream;
@@ -34,6 +35,51 @@ public class LiveBridgeTest {
     Output result=new Output(p.waitFor(),text.strip(),(System.nanoTime()-start)/1_000_000);
     System.out.println("dsb wall="+result.ms+"ms exit="+result.exit+" "+result.text); return result;
   }
+  @Test public void localActionOutcomes() throws Exception {
+    String script;
+    try (InputStream in=getClass().getResourceAsStream("/server-script/actions.js")) {
+      script=new String(in.readAllBytes(),StandardCharsets.UTF_8);
+    }
+    for (String row : List.of("dialog:[0]<button role=dialog>","animated:not stable","hidden:not visible",
+        "disabled:not enabled","two:2 matches","offscreen:outside of the viewport","shadow:Consent","iframe:Consent",
+        "transient:","slow:","explicit:Consent","fill:not enabled","check:not enabled","hover:Consent",
+        "press:attached","expect:not visible","registry:[0]<button role=dialog>","timers:","globals:","shape:",
+        "same:","popup:","both:","waitPopup:")) {
+      String scenario=row.substring(0,row.indexOf(':')), reason=row.substring(row.indexOf(':')+1);
+      Output out=probe(script,"--arg","scenario="+scenario);
+      String label=scenario+": "+out.text;
+      assertEquals(label,0,out.exit);
+      JSONObject data=JSONObject.parseObject(out.text);
+      int ms=data.getIntValue("ms");
+      String error=data.getString("error");
+      assertTrue(label,reason.isEmpty() ? error.isEmpty() : error.contains(reason) && !error.contains("\n"));
+      boolean clicked=Set.of("transient","slow","same","popup","both","waitPopup").contains(scenario);
+      assertEquals(label,clicked ? "[1,0]" : "[0,0]",data.getJSONArray("counts").toString());
+      assertTrue(label,ms<9000);
+      switch (scenario) {
+        case "dialog","registry","iframe","shadow" -> assertTrue(label,ms<5000 && error.contains("intercepts pointer events"));
+        case "explicit" -> assertTrue(label,ms>=3400);
+        case "same","both","popup" -> {
+          JSONObject result=data.getJSONObject("result");
+          boolean popup=!scenario.equals("same"), navigated=!scenario.equals("popup");
+          assertTrue(label,ms<3000);
+          assertEquals(label,popup,result.getBooleanValue("newTabOpened"));
+          assertEquals(label,navigated,result.getBooleanValue("sameTabNavigated"));
+          if (navigated) { assertEquals(label,url+"changed",result.getString("urlAfter")); }
+          if (popup) { assertEquals(label,url+"popup",result.getJSONObject("newTab").getString("url")); }
+        }
+        case "waitPopup" -> assertEquals(label,url+"popup",data.getString("result"));
+        case "timers" -> assertEquals(label,"[\"first\"]",data.getJSONArray("result").toString());
+        case "globals" -> {
+          for (int i=0;i<4;i++) {
+            assertTrue(label,data.getJSONArray("result").getString(i).contains(i<3?"page.evaluate":"page.waitForEvent('popup')"));
+          }
+        }
+        case "shape" -> assertEquals(label,"Counter",data.getJSONObject("result").getJSONObject("title").getJSONObject("data").getString("title"));
+      }
+    }
+  }
+
   @Test public void memberTableOnLocalPage() throws Exception {
     String table;
     try (InputStream in=getClass().getResourceAsStream("/server-script/coverage.js")) { table=new String(in.readAllBytes(),StandardCharsets.UTF_8); }

@@ -17,6 +17,9 @@
   const { doHighlightElements, focusHighlightIndex, viewportExpansion, debugMode, highlightIndexStart,
     descendIframes } = args;
   let highlightIndex = highlightIndexStart > 0 ? highlightIndexStart : 0; // 从调用方给的起点开始编号
+  // Associate diagnostics with the actual snapshot nodes, never with matching text or a reused XPath.
+  const stateIndices = new WeakMap();
+  window[Symbol.for('dsb.stateIndices')] = stateIndices;
 
   // Add caching mechanisms at the top level
   const DOM_CACHE = {
@@ -1148,6 +1151,7 @@
       // regardless of viewport status
       if (nodeData.isInViewport || viewportExpansion === -1) {
         nodeData.highlightIndex = highlightIndex++;
+        stateIndices.set(node, nodeData.highlightIndex);
 
         if (doHighlightElements) {
           if (focusHighlightIndex >= 0) {

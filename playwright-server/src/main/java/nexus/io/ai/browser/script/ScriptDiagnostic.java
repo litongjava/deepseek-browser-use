@@ -2,6 +2,8 @@ package nexus.io.ai.browser.script;
 
 import com.alibaba.fastjson2.*;
 import com.microsoft.playwright.*;
+import nexus.io.ai.browser.service.ActionError;
+import nexus.io.ai.browser.service.ActionProbe;
 import nexus.io.ai.browser.util.CredentialRedactor;
 import java.util.*;
 import java.net.URLDecoder;
@@ -75,6 +77,10 @@ public final class ScriptDiagnostic {
   }
   public static String message(String text) {
     if (text==null) { return "Script failed"; }
+    if (text.contains("\n")) {
+      String reason=ActionError.actionReason(text,null);
+      if (reason!=null) { return reason; }
+    }
     for (String line:text.split("\\R")) {
       line=line.strip();
       if (line.isEmpty() || line.equals("Error {")) { continue; }
@@ -83,6 +89,28 @@ public final class ScriptDiagnostic {
       return line.substring(0,Math.min(400,line.length()));
     }
     return "Script failed";
+  }
+
+  public static String failure(String method, Object target, JSONArray args, RuntimeException error) {
+    String text=error.getMessage();
+    if (text == null) { return "Script failed"; }
+    if (text.contains("strict mode violation")) { return ActionError.actionReason(text,null); }
+    if (method.startsWith("expect.") && error.getCause() instanceof AssertionError) {
+      // Assertion logs may echo both the expected and actual contents of a private field.
+      return switch (method) {
+        case "expect.toBeVisible" -> "element is not visible; waiting for visible";
+        case "expect.toBeHidden" -> "element is still visible; waiting for hidden";
+        default -> "assertion did not match; waiting for "+method;
+      };
+    }
+    if (text.contains("intercepts pointer events") && !text.startsWith("[ELEMENT_OBSCURED]")) {
+      if (args!=null && !args.isEmpty() && args.get(0) instanceof String selector) {
+        if (target instanceof Page p) { target=p.locator(selector); }
+        if (target instanceof Frame f) { target=f.locator(selector); }
+      }
+      return ActionError.actionReason(text,ActionProbe.blocker(ActionProbe.hitTest(target)));
+    }
+    return message(text);
   }
   private ScriptDiagnostic() {}
 }

@@ -67,10 +67,21 @@ public final class ScriptVM {
     final long start=System.nanoTime();
     final Engine engine;
     final int program;
+    long deadline;
     final long engineMs, bindingsMs;
+
+    // Runs only on the interruptible guest thread. There is no scheduler or callback to outlive the VM.
+    private String timer(String delay) {
+      long ms=Long.parseLong(delay);
+      if (ms<0 || ms>(deadline-System.nanoTime())/1_000_000) { return "timeout"; }
+      try { Thread.sleep(ms); }
+      catch (InterruptedException cancelled) { Thread.currentThread().interrupt(); return "cancelled"; }
+      return System.nanoTime()<deadline ? "ready" : "timeout";
+    }
     Slot() {
       Builtins bridge = Builtins.builder("scriptHost")
         .addVoidToString("input", () -> init)
+        .addStringToString("timer", this::timer)
         .addStringToString("suggest", ScriptVM::suggest)
         .addStringToString("step", json -> bounded(step.apply(JSONObject.parseObject(bounded(json))).toJSONString(JSONWriter.Feature.WriteMapNullValue)))
         .addStringToVoid("complete", json -> {
@@ -111,9 +122,19 @@ public final class ScriptVM {
     Slot slot=take().join();
     long acquired=ms(start);
     try (Engine engine=slot.engine) {
+      slot.deadline=start+Math.min(900000,input.getLongValue("timeoutMs",300000))*1_000_000L;
       slot.init=bounded(input.toJSONString()); slot.step=step;
       engine.exec(slot.program);
-      if (slot.completed==null) { throw new IllegalStateException("Unsettled script Promise"); }
+      // exec drains Promise jobs. Only resume a timer if the top-level script is still pending afterwards.
+      if (slot.completed==null) {
+        int tick=engine.compileRaw("globalThis.__dsbTimerTick()".getBytes(StandardCharsets.UTF_8));
+        while (slot.completed==null) {
+          if (System.nanoTime()>=slot.deadline || Thread.currentThread().isInterrupted()) {
+            throw new IllegalStateException("Script timer cancelled");
+          }
+          engine.exec(tick);
+        }
+      }
       slot.completed.put("vm",JSONObject.of("acquireMs",acquired,"engineBuildMs",slot.engineMs,"bindingsMs",slot.bindingsMs,"guestAndStepsMs",ms(start)-acquired));
       return slot.completed;
     }

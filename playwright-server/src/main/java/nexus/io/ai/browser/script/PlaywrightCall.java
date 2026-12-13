@@ -4,6 +4,7 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import com.alibaba.fastjson2.*;
 import com.microsoft.playwright.*;
 import com.microsoft.playwright.assertions.*;
+import nexus.io.ai.browser.service.ActionProbe;
 import java.util.*;
 import java.util.function.*;
 
@@ -13,6 +14,9 @@ public final class PlaywrightCall {
   private final Predicate<Page> owns;
   private final long task;
   private final LongSupplier remainingMs;
+  private final Set<Page> explicitDefaults=Collections.newSetFromMap(new IdentityHashMap<>());
+  // Playwright otherwise inherits 30s. Leave room for slow SPA hydration without changing page-wide waits.
+  static final int ACTION_MS=6500;
   private final List<JSONObject> artifacts = new ArrayList<>();
   public List<JSONObject> artifacts() { return List.copyOf(artifacts); }
   private final List<Object> handles = new ArrayList<>();
@@ -94,7 +98,45 @@ public final class PlaywrightCall {
       return name.equals("pdf") ? receipt.getString("path") : receipt;
     }
     if (name.equals("json")) { return pack(JSON.parse((String)PlaywrightArguments.invoke(this,receiver,api,"text",new JSONArray()))); }
-    return pack(PlaywrightArguments.invoke(this,receiver,api,PlaywrightSurface.ALIASES.getOrDefault(name,name),args));
+    args=actionOptions(receiver,name,args);
+    Object result=PlaywrightArguments.invoke(this,receiver,api,PlaywrightSurface.ALIASES.getOrDefault(name,name),args);
+    if (receiver instanceof Page p && name.equals("setDefaultTimeout")) { explicitDefaults.add(p); }
+    return pack(result);
+  }
+
+  private JSONArray actionOptions(Object receiver,String name,JSONArray args) {
+    boolean selector=receiver instanceof Page || receiver instanceof Frame;
+    if (!selector && !(receiver instanceof Locator || receiver instanceof ElementHandle)) { return args; }
+    int required=switch(name) {
+      case "click","dblclick","check","uncheck","hover","tap","clear","scrollIntoViewIfNeeded","selectText" -> 0;
+      case "blur","focus" -> receiver instanceof ElementHandle ? -1 : 0;
+      case "fill","press","type","pressSequentially","setChecked","selectOption","setInputFiles","dragTo","dragAndDrop" -> 1;
+      default -> -1;
+    };
+    if (required < 0) { return args; }
+    if (selector) { required++; }
+    if (args.size()!=required && (args.size()!=required+1 || !(args.get(required) instanceof JSONObject))) { return args; }
+    JSONObject options=args.size()==required ? new JSONObject() : new JSONObject(args.getJSONObject(required));
+    if (options.containsKey("timeout")) { return args; }
+    Page page=receiver instanceof Page p ? p : receiver instanceof Frame f ? f.page()
+        : receiver instanceof Locator loc ? loc.page() : current.get();
+    if (explicitDefaults.contains(page)) { return args; }
+    double timeout=Math.max(1,Math.min(ACTION_MS,remainingMs.getAsLong()));
+    if (Set.of("click","dblclick","hover","tap","check","uncheck","setChecked").contains(name) && !options.containsKey("position")
+        && !options.getBooleanValue("force") && !options.getBooleanValue("trial")) {
+      Locator loc=receiver instanceof Locator l ? l : selector && args.get(0) instanceof String s
+          ? receiver instanceof Frame f ? f.locator(s) : page.locator(s) : null;
+      Boolean checked=switch (name) {
+        case "check" -> Boolean.TRUE;
+        case "uncheck" -> Boolean.FALSE;
+        case "setChecked" -> args.getBoolean(required-1);
+        default -> null;
+      };
+      if (loc!=null) { timeout=ActionProbe.pointerTimeout(loc,timeout,checked); }
+    }
+    JSONArray copy=new JSONArray(args.subList(0,required));
+    options.put("timeout",timeout); copy.add(options);
+    return copy;
   }
   public String failureScreenshot(Object target) {
     if (!(target instanceof Locator loc)) { return null; }

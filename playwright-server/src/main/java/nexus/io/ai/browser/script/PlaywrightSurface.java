@@ -49,7 +49,7 @@ final class PlaywrightSurface {
         if (signature(m) && scopeAllows(api,m.getName())) { names.add(m.getName()); }
       }
       ALIASES.forEach((js,java) -> { if (names.contains(java)) { names.add(js); } });
-      if (api == Page.class) { names.addAll(List.of("on","once","off","waitForRequest","waitForResponse","route","unroute")); }
+      if (api == Page.class) { names.addAll(List.of("on","once","off","waitForEvent","waitForRequest","waitForResponse","route","unroute")); }
       if (api == Response.class || api == APIResponse.class) { names.add("json"); }
       NAMES.put(group(api),names);
     }

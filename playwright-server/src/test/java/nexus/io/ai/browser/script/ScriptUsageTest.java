@@ -8,6 +8,9 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import org.junit.Rule;
@@ -38,6 +41,30 @@ public class ScriptUsageTest {
         return true;
         """)),req -> JSONObject.of("ok",true,"value",bridge.execute(req.getString("method"),req.getJSONObject("params"))));
     assertTrue(result.toString(),result.getBooleanValue("result")); assertEquals(3,calls[0]);
+  }
+
+  @Test public void actionDefaultsLeaveExplicitWaitAndNavigationAlone() {
+    AtomicLong remaining=new AtomicLong(300000);
+    List<Double> timeouts=new ArrayList<>();
+    PlaywrightCall bridge=bridge((proxy,method,args) -> {
+      switch (method.getName()) {
+        case "fill" -> timeouts.add(args.length==2 ? null : ((Page.FillOptions)args[2]).timeout);
+        case "navigate","waitForSelector" -> assertEquals(1,args.length);
+        case "setDefaultTimeout" -> assertEquals(22000.0,args[0]);
+        default -> fail(method.toString());
+      }
+      return null;
+    },remaining);
+    JSONObject fill=JSONObject.of("args",JSONArray.of("#field","text"));
+    bridge.execute("page.fill",fill);
+    bridge.execute("page.fill",JSONObject.of("args",JSONArray.of("#field","text",JSONObject.of("timeout",12345))));
+    remaining.set(500);
+    bridge.execute("page.fill",fill);
+    bridge.execute("page.goto",JSONObject.of("args",JSONArray.of("about:blank")));
+    bridge.execute("page.waitForSelector",JSONObject.of("args",JSONArray.of("#field")));
+    bridge.execute("page.setDefaultTimeout",JSONObject.of("args",JSONArray.of(22000)));
+    bridge.execute("page.fill",fill);
+    assertEquals(Arrays.asList(6500.0,12345.0,500.0,null),timeouts);
   }
 
   @Test public void waitUsesRemainingBudgetNotInitialTimeoutOrThirtySeconds() {

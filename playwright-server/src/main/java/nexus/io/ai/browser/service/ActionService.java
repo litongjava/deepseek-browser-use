@@ -944,7 +944,9 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
     boolean expectPopup = watchesPopup && Boolean.TRUE.equals(args.getBoolean("expectPopup"));
     Integer popupTimeoutMs = watchesPopup ? args.getInteger("popupTimeoutMs") : null;
     int tabCountBefore = watchesPopup ? svc.tabCount(id) : -1;
-    try (RetryBudget commandBudget = RetryBudget.open(30000)) {
+    try (RetryBudget commandBudget = RetryBudget.open(30000);
+        PlaywrightService.NavigationWatch navigation = expectPopup && attached != null && attached.externalBrowser == null
+            ? new PlaywrightService.NavigationWatch(attached.page) : null) {
       RespBodyVo result = dispatchWithSpuriousRetry(method, args, () -> {
         CommandControl.dispatch();
         return executor.run(svc, id, args);
@@ -960,7 +962,7 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
           observed.set("environmentIdentity", svc.externalObservation(attached));
         }
         CommandControl.actionCompleted();
-        if (watchesPopup && !svc.watchNewTab(id, tabCountBefore, observed, expectPopup, popupTimeoutMs)) {
+        if (watchesPopup && !svc.watchNewTab(id, tabCountBefore, observed, expectPopup, popupTimeoutMs, navigation)) {
           observed.set("errorCode", ActionError.POPUP_NOT_OPENED).set("retryable", false)
               .set("note", "The click already happened; repeating it may submit twice. Read get_tabs or use wait_for_new_tab.");
           result = RespBodyVo.fail("[" + ActionError.POPUP_NOT_OPENED

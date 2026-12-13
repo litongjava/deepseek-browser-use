@@ -46,7 +46,7 @@ final class ScriptSession {
 
   RespBodyVo execute() {
     JSONObject result;
-    try { result = exchange.run(ScriptSchema.input(params), this::step); }
+    try { result = exchange.run(ScriptSchema.input(params).fluentPut("timeoutMs",remainingMs()), this::step); }
     catch (RuntimeException | StackOverflowError fault) {
       result = JSONObject.of("ok", false, "code", "SCRIPT_ERROR", "message", "Script engine stopped: " + fault.getClass().getSimpleName());
     }
@@ -115,7 +115,9 @@ final class ScriptSession {
         privateValue=ScriptDiagnostic.privateInput(method,target,args.getJSONArray("args"));
         privateState |= privateValue;
         entry.set("params",ScriptDiagnostic.summary(method,args,hidden,privateValue));
-        if (List.of("page.on","page.once","page.off","page.route","page.unroute").contains(method)) {
+        if (method.equals("page.waitForEvent")) {
+          reply.put("value",events.popup((com.microsoft.playwright.Page)target,args.getJSONArray("args").getJSONObject(0),remainingMs()));
+        } else if (List.of("page.on","page.once","page.off","page.route","page.unroute").contains(method)) {
           com.alibaba.fastjson2.JSONArray values=args.getJSONArray("args");
           events.change((com.microsoft.playwright.Page)target,method.substring(5),values.get(0),values.getString(1));
         } else { reply.put("value", playwright.execute(method,args)); }
@@ -132,7 +134,9 @@ final class ScriptSession {
       } else { registry(method,args,reply); }
       reply.putIfAbsent("ok", true);
     } catch (RuntimeException error) {
-      reply = JSONObject.of("ok",false,"code","SCRIPT_CALL_FAILED","message",hidden || privateValue ? "[redacted]" : safe(ScriptDiagnostic.message(error.getMessage())));
+      String message = hidden || privateValue ? "[redacted]" : target == null ? ScriptDiagnostic.message(error.getMessage())
+          : ScriptDiagnostic.failure(method,target,args.getJSONArray("args"),error);
+      reply = JSONObject.of("ok",false,"code","SCRIPT_CALL_FAILED","message",safe(message));
       if (playwright != null && params.getBooleanValue("failureScreenshot") && !privateState) {
         CommandControl.checkpoint("script-failure-screenshot");
         String screenshot = playwright.failureScreenshot(target);
@@ -147,11 +151,13 @@ final class ScriptSession {
     return reply;
   }
 
+  private long remainingMs() { return Math.max(0,(deadlineNanos-System.nanoTime())/1_000_000); }
+
   private void bind(BrowserInstance instance) {
     if (binding==instance) { return; }
     if (binding!=null) { throw new IllegalStateException("Task was replaced; start a new script for the new browser"); }
     binding=instance;
-    playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,id,() -> Math.max(0,(deadlineNanos-System.nanoTime())/1_000_000));
+    playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,id,this::remainingMs);
     CommandControl owner=CommandControl.current();
     events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages,()->CommandControl.current()==owner);
   }

@@ -6,6 +6,43 @@ const bridge = (name, ...args) => decode(rawInvoke('scriptHost', name, encode(ar
 delete globalThis.java_invoke;
 delete globalThis.scriptHost;
 const input = decode(bridge('input'));
+const timers = new Map(), now = Date.now;
+let serial = 0, done = false;
+const complete = value => {
+  if (done) return;
+  const json = encode(value);
+  done = true;
+  timers.clear();
+  bridge('complete', json);
+};
+const fail = error => {
+  const frames=String(error?.stack || '').split('\n');
+  const frame=frames.find(s=>/^\s*at .*<input>:\d+/.test(s));
+  complete({ok: false, code: String(error?.code || 'SCRIPT_ERROR'),
+    message: String(error?.message ?? error).slice(0, 600), frame: frame?.trim().slice(0,160), step: Number(error?.step) || 0});
+};
+globalThis.setTimeout = (fn, delay=0, ...args) => {
+  if (typeof fn !== 'function' || !Number.isFinite(Number(delay))) throw Error('setTimeout requires a function and a finite delay in ms');
+  if (timers.size>=1024) throw Error('Too many pending timers');
+  timers.set(++serial, {fn, args, at:now()+Math.max(0, Math.trunc(delay))});
+  return serial;
+};
+globalThis.clearTimeout = id => { timers.delete(id); };
+Object.defineProperty(globalThis, '__dsbTimerTick', {value: () => {
+  try {
+    let next, id;
+    for (const [key,t] of timers) if (!next || t.at<next.at) { next=t; id=key; }
+    if (!next) throw Error('Unsettled script Promise');
+    timers.delete(id);
+    const delay=Math.max(0,next.at-now());
+    if (delay>900000 || bridge('timer',String(delay))!=='ready') throw Error('setTimeout exceeds remaining script timeout or was cancelled');
+    Promise.resolve(next.fn(...next.args)).catch(fail);
+  } catch (error) { fail(error); }
+}});
+for (const [key,expr] of Object.entries({location:'location.href',document:'document.title',window:'window.innerWidth'})) {
+  const hint=()=>{ throw Error(`${key} is a page global; use await page.evaluate(() => ${expr})`); };
+  Object.defineProperty(globalThis,key,{get:hint,set:hint});
+}
 try {
   installBindings({...defaultCatalog,...input}, json => bridge('step', json), json => bridge('suggest',json));
   let source = input.code;
@@ -17,11 +54,8 @@ try {
   }
   const AsyncFunction = (async () => {}).constructor;
   const result = await new AsyncFunction(source)();
-  bridge('complete', encode({ok: true, result: result ?? null}));
+  complete({ok: true, result: result ?? null});
 } catch (error) {
-  const frames=String(error?.stack || '').split('\n');
-  const frame=frames.find(s=>/^\s*at .*<input>:\d+/.test(s));
-  bridge('complete', encode({ok: false, code: String(error?.code || 'SCRIPT_ERROR'),
-    message: String(error?.message ?? error).slice(0, 600), frame: frame?.trim().slice(0,160), step: Number(error?.step) || 0}));
+  fail(error);
 }
 })();

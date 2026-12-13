@@ -33,7 +33,19 @@ function installPlaywright(invoke, run, handlers) {
       return (...args) => call(key,args);
     }});
     refs.set(proxy,{$pw:id,kind});
+    if (kind==='context') extras.waitForEvent=()=>{
+      throw Error("Use const pending = page.waitForEvent('popup'); await trigger(); const popup = await pending; context events are shared");
+    };
     if (kind==='page') {
+      extras.waitForEvent=(event, options={})=>{
+        if (event!=='popup' || !options || typeof options!=='object' || Object.keys(options).some(k=>k!=='timeout')) {
+          throw Error("Use page.waitForEvent('popup', {timeout: 5000}) before the click");
+        }
+        const watch=call('waitForEvent',[{timeout:options.timeout}]);
+        let promise;
+        const wait=async()=>call('waitForEvent',[{watch:await watch}]);
+        return {then:(ok,fail)=>(promise ??= wait()).then(ok,fail)};
+      };
       const routes=new Map();
       extras.route=(pattern,fn) => {
         if (!(typeof pattern==='string' || pattern instanceof RegExp) || typeof fn!=='function') throw Error('Expected a URL glob or RegExp and route handler');
