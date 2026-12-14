@@ -14,6 +14,25 @@ public final class ScriptSchema {
   public static final String DECLARATIONS;
   public static final String MEMBERS;
   private static final String RETURN_SHAPE="// const r = await browserUse.getTitle(); return r -> .data.title; return {r} -> .r.data.title. With --state prefix .result.\n";
+  private static final String PAGE_WAIT_SIGNATURE = "waitForFunction(expression: string | ((...args: any[]) => unknown), "
+      + "arg?: unknown, options?: { timeout?: number; pollingInterval?: number }): ScriptJsHandle | PromiseLike<ScriptJsHandle>;";
+  private static final String PAGE_WAIT_HELP = """
+      Pass a function or expression string, then its optional argument, then options.
+      Use `null` as the second argument when only passing options. `timeout` is in milliseconds.
+      Without event callbacks the call returns a JSHandle or throws synchronously.
+      Use `await` inside `try/catch`; do not chain `.catch()` directly.
+
+      ```js
+      let handle;
+      try {
+        handle = await page.waitForFunction(() => document.readyState === 'complete', null, { timeout: 5000 });
+        return await handle.jsonValue();
+      } catch (error) {
+        return { ok: false, code: error.code };
+      } finally {
+        if (handle) { await handle.dispose(); }
+      }
+      ```""";
   static {
     StringBuilder spec = new StringBuilder(RETURN_SHAPE
         + "// Playwright actions default to 6500 ms (stable covers fail sooner); explicit timeouts, navigation and waits are unchanged.\n"
@@ -50,6 +69,11 @@ public final class ScriptSchema {
           spec.append("  waitForEvent(event: 'popup', options?: {timeout?: number}): PromiseLike<ScriptPage>;\n");
           continue;
         }
+        if (group.equals("page") && name.equals("waitForFunction")) {
+          spec.append("  /**\n   * ").append(PAGE_WAIT_HELP.replace("\n", "\n   * ")).append("\n   */\n  ")
+              .append(PAGE_WAIT_SIGNATURE).append('\n');
+          continue;
+        }
         boolean property=(group.equals("page") || group.equals("context")) && List.of("request","keyboard","mouse","clock","touchscreen").contains(name);
         spec.append("  ").append(name).append(property ? ": Script"+cap(name.equals("request")?"apiRequest":name)+";\n" : "(...args: any[]): any;\n");
       }
@@ -58,7 +82,8 @@ public final class ScriptSchema {
     DECLARATIONS = spec + "declare const page: ScriptPage, context: ScriptContext;\ndeclare function expect(target: ScriptPage | ScriptLocator): ScriptExpect;\n";
     StringBuilder table=new StringBuilder("# Script Playwright members\n\nGenerated from the bridge's public interfaces and JS adapters.\n\n");
     PlaywrightSurface.NAMES.forEach((group,names) -> table.append("- **").append(group).append("**: `").append(String.join("`, `",names)).append("`\n"));
-    MEMBERS=table.toString();
+    MEMBERS=table.append("\n### page.waitForFunction\n\n`").append(PAGE_WAIT_SIGNATURE).append("`\n\n")
+        .append(PAGE_WAIT_HELP).append('\n').toString();
   }
   private static String cap(String s) { return Character.toUpperCase(s.charAt(0)) + s.substring(1); }
   public static JSONObject input(JSONObject params) {
