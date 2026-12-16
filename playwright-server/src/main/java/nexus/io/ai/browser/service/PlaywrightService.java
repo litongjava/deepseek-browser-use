@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -641,6 +642,12 @@ public class PlaywrightService {
           throw new IllegalArgumentException("ephemeral requires browser=chrome (or auto)");
         }
       }
+      // Playwright may not dispatch the disconnect until its next API call. A stale task ID
+      // would otherwise block start before Chrome gets a chance to reclaim the profile.
+      if (isLinux()) {
+        forgetExitedChrome(sharedBrowser);
+        SIDE_BROWSERS.values().forEach(PlaywrightService::forgetExitedChrome);
+      }
       if (ephemeral) {
         BrowserProfile temporary = ephemeralProfile(headless);
         return startSelected(id, headless, "chrome", networkRecording, temporary, fakeMedia, display);
@@ -892,7 +899,6 @@ public class PlaywrightService {
       }
       try {
         Files.createDirectories(dir.resolve("Default"));
-        clearStaleLocks(dir);
       } catch (java.io.IOException e) {
         throw new IllegalStateException("Could not create the profile for " + key + ": " + e.getMessage());
       }
@@ -920,20 +926,6 @@ public class PlaywrightService {
     }
     SharedBrowser owner = browserOf(instance);
     return owner != null && owner.headless;
-  }
-
-  /**
-   * Removes the singleton markers a killed Chrome leaves in a side browser's own profile, such as
-   * after a forced service restart. Only when no live process holds the directory; a profile that is
-   * really in use is left alone and the launch reports it.
-   */
-  static void clearStaleLocks(Path dir) throws java.io.IOException {
-    if (ChromeBrowser.profileInUse(dir)) {
-      return;
-    }
-    for (String lock : List.of("SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile")) {
-      Files.deleteIfExists(dir.resolve(lock));
-    }
   }
 
   /** The browser whose context a task uses: the shared one or a side browser. */
@@ -1342,7 +1334,7 @@ public class PlaywrightService {
    */
   private static SharedBrowser launchSelectedProfile(boolean headless, BrowserProfile selection) {
     Path root = Path.of(selection.userDataDir());
-    BrowserProfileService.requireIdle(root);
+    BrowserProfileService.requireIdle(root, selection.source().equals("managed") || selection.source().equals("side"));
     Path executable = ChromeBrowser.executablePath();
     if (executable == null) {
       throw new IllegalStateException(BrowserChoice.CHROME.notFoundMessage());
@@ -1477,6 +1469,9 @@ public class PlaywrightService {
     // 默认(以及用户 profile 不可用时的退路):托管 profile + CDP。这份 profile 固定是
     // ~/.config/browseruse/profiles/shared-default,和你日常那份 Chrome 互不干扰
     Path cdpProfile = ChromeBrowser.cdpManagedProfileDir();
+    if (isLinux()) {
+      BrowserProfileService.requireIdle(cdpProfile, true);
+    }
     String cdpNote = note == null
         ? "browser=chrome：走 CDP（自己拉进程 + --remote-debugging-port + connectOverCDP），"
             + "profile=" + cdpProfile + "（托管 profile，与用户日常那份 Chrome 互不干扰）"
@@ -1699,6 +1694,12 @@ public class PlaywrightService {
     return browser;
   }
 
+  private static void forgetExitedChrome(SharedBrowser browser) {
+    if (browser != null && browser.chrome && !browser.userProfile && browser.process != null && !browser.process.isAlive()) {
+      onSharedBrowserClosed(browser);
+    }
+  }
+
   /**
    * 共享浏览器被关掉:最后一个窗口被人工关掉、浏览器崩了,或者我们自己 close
    *
@@ -1714,7 +1715,7 @@ public class PlaywrightService {
     for (BrowserInstance instance : INSTANCES.values()) {
       if (instance.context == browser.context) {
         instance.detached = true;
-        INSTANCES.remove(instance.id);
+        INSTANCES.remove(instance.id, instance);
         log.info("浏览器已关闭,任务 {} 一并移除", instance.id);
       }
     }
@@ -12622,10 +12623,7 @@ public class PlaywrightService {
   /**
    * Explicitly close the shared browser (shutdown, closeBrowser, or context restart).
    *
-   * <p>
-   * 用用户 profile 时浏览器是我们自己拉起来的,得连进程一起收掉,否则用户下次打开 Chrome 会被告知
-   * 「Chrome 未正常关闭」;{@code browser.close()} 会通过 CDP 让 Chrome 自己优雅退出,
-   * {@link ChromeLauncher#stop(Process)} 只是兜底。
+   * <p>Disconnecting Playwright from a CDP browser does not necessarily stop the child process.
    */
   private static boolean closeSharedBrowser() {
     return closeBrowser(sharedBrowser);
@@ -12641,6 +12639,25 @@ public class PlaywrightService {
     idle.addAll(SIDE_BROWSERS.values());
     idle.removeIf(browser -> INSTANCES.values().stream().anyMatch(task -> task.context == browser.context));
     return idle;
+  }
+
+  /** Let our managed Chrome flush the profile and release its singleton before the process fallback. */
+  private static void requestChromeExit(SharedBrowser browser) {
+    Process child = browser.process;
+    if (!browser.chrome || browser.userProfile || child == null || !child.isAlive() || !isLinux()) {
+      return;
+    }
+    try {
+      browser.browser.newBrowserCDPSession().send("Browser.close");
+    } catch (PlaywrightException disconnected) {
+      // The transport can close before the reply reaches the client.
+      log.debug("Chrome disconnected during Browser.close: {}", disconnected.getMessage());
+    }
+    try {
+      child.waitFor(3, TimeUnit.SECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   /** Closes one browser, the shared one or a side browser, and forgets it. */
@@ -12659,6 +12676,7 @@ public class PlaywrightService {
     }
     try {
       if (browser.browser != null) {
+        requestChromeExit(browser);
         browser.browser.close();
       } else if (browser.context != null) {
         browser.context.close();

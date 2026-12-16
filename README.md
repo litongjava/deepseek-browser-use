@@ -25,6 +25,12 @@ Playwright actions default to 6.5 s and report the blocking state; stable covers
 
 `browserUse.methods()` returns the live registry schema. `browserUse.help()` returns TypeScript declarations; pass a method name for a short signature. See **[Server scripts](docs/server-script.md)** for the API, limits, failure reports and trust boundary.
 
+## Linux Chrome profile locks
+
+`dsb close --close-browser` asks a locally managed Chrome process to exit cleanly and release its profile. Plain `dsb close` can retain the browser, so its lock is expected. After a crash, start the same managed profile normally (for example, `dsb start --profile work`). The server checks local ownership, host, PID and socket markers; Chrome itself replaces stale links at startup. Listing profiles never removes links.
+
+Active, foreign or unrecognized locks still block startup. Explicit `--user-data-dir` paths, profile copying and deletion do not use this recovery path. Do not delete lock files while another process may be using the profile.
+
 ## Linux Chrome accessibility
 
 New headed Google Chrome processes on Linux try to enable AT-SPI by default. Use `dsb start --browser chrome --display :77` or `await browserUse.start({browser:'chrome', display:':77'})`. The server also recognizes an inherited local X11 `DISPLAY` outside Wayland. Headless, remote displays, other browsers and attached sessions are unchanged.

@@ -77,7 +77,7 @@ public class BrowserProfileService {
     try {
       requireDirectory(root);
       requireDirectory(root.resolve(directory));
-      requireIdle(root);
+      requireIdle(root, source.equals("managed"));
     } catch (RuntimeException e) {
       reason = e.getMessage();
     }
@@ -139,10 +139,15 @@ public class BrowserProfileService {
   }
 
   static void requireIdle(Path root) {
-    for (String lock : List.of("SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile")) {
-      if (Files.exists(root.resolve(lock), LinkOption.NOFOLLOW_LINKS)) {
-        throw new IllegalStateException("Profile has a lock marker; close Chrome and resolve stale locks first: " + root);
-      }
+    requireIdle(root, false);
+  }
+
+  /** Copy, deletion and explicit user paths must never rely on a future Chrome launch to take the lock. */
+  static void requireIdle(Path root, boolean managedLaunch) {
+    boolean marked = List.of("SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile").stream()
+        .anyMatch(name -> !Files.notExists(root.resolve(name), LinkOption.NOFOLLOW_LINKS));
+    if (marked && !(managedLaunch && LinuxChromeSingleton.reclaimable(root))) {
+      throw new IllegalStateException("Profile has a lock marker; close Chrome and resolve stale locks first: " + root);
     }
     if (ChromeBrowser.profileInUse(root)) {
       throw new IllegalStateException("Profile is in use; close its browser first: " + root);
