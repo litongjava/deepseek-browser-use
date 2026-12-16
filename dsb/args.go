@@ -183,6 +183,7 @@ var subcommandSpecs = map[string][]argSpec{
 		{names: []string{"--headless"}, dest: "headless", help: "使用无头模式(默认显示浏览器窗口);不能与 --headful 同用"},
 		{names: []string{"--headful"}, dest: "headful", help: "显示浏览器窗口(默认行为,保留兼容旧命令);不能与 --headless 同用"},
 		{names: []string{"--display"}, dest: "display", takesValue: true, metavar: "DISPLAY", help: "浏览器窗口显示到哪个 X display,例如 VNC 的 :1;启动后不能更改"},
+		{names: []string{"--accessibility"}, dest: "accessibility", help: "启用并验证 AT-SPI;仅 Linux 本机有头 Chrome,需 --display :N"},
 		{names: []string{"--ephemeral"}, dest: "ephemeral", help: "使用临时 profile,浏览器关闭时连同登录状态一起删除;仅 Chrome,适合 root/管理员等敏感登录"},
 		{names: []string{"--fake-media"}, dest: "fake_media", help: "用假麦克风/摄像头并自动同意媒体授权(语音/视频通话测试);仅 Chromium 系,浏览器启动时生效"},
 	},
@@ -363,6 +364,7 @@ type Args struct {
 	Headless               bool
 	FakeMedia              bool
 	Display                *string
+	Accessibility          bool
 	Ephemeral              bool
 	ExpectPopup            bool
 	PopupTimeoutMs         *int
@@ -966,6 +968,7 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 	args.Force = flags["force"]
 	args.Yes = flags["yes"]
 	args.Ephemeral = flags["ephemeral"]
+	args.Accessibility = flags["accessibility"]
 	args.ExpectPopup = flags["expect_popup"]
 	args.Raw = flags["raw"]
 	return nil

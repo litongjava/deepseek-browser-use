@@ -11,6 +11,10 @@ import (
 
 func TestProfileInvalidArguments(t *testing.T) {
 	for _, argv := range [][]string{
+		{"start", "--accessibility"}, {"start", "--accessibility", "--display", "host:1"},
+		{"start", "--accessibility", "--display", ":77", "--headless"},
+		{"start", "--accessibility", "--display", ":77", "--browser", "edge"},
+		{"start", "--accessibility", "--display", ":77", "--adb", "test", "--package", "app"},
 		{"start", "--headless", "--headful"}, {"start", "--headful", "--headless"},
 		{"start", "--profile="}, {"start", "--profile", "  "},
 		{"start", "--user-data-dir="}, {"start", "--profile-directory", "Default"},
@@ -27,6 +31,39 @@ func TestProfileInvalidArguments(t *testing.T) {
 	} {
 		if _, err := parseArgs(argv); err == nil {
 			t.Errorf("accepted invalid arguments %v", argv)
+		}
+	}
+}
+
+func TestAccessibilityRequiresAdvertisedStartOption(t *testing.T) {
+	for _, supported := range []bool{false, true} {
+		starts := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				io.WriteString(w, `{"ok":true,"data":{"methods":["start","keyboard_type"]}}`)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			value, _ := DecodeJSON(string(body))
+			if objStr(value, "method") == "list_methods" {
+				params := "display:string"
+				if supported {
+					params += " accessibility:boolean"
+				}
+				io.WriteString(w, `{"ok":true,"data":{"schemas":[{"method":"start","parameters":"`+params+`"}]}}`)
+				return
+			}
+			starts++
+			want := ObjOf("headless", false, "browser", "chrome", "display", ":77", "ephemeral", true, "accessibility", true)
+			if objStr(value, "method") != "start" || EncodeJSON(objGet(value, "params"), encDefault) != EncodeJSON(want, encDefault) {
+				t.Errorf("unexpected request: %s", body)
+			}
+			io.WriteString(w, `{"ok":true,"data":{}}`)
+		}))
+		code := run([]string{"--base-url", server.URL, "--no-record", "--no-auto-start", "start", "--display", ":77", "--ephemeral", "--accessibility"})
+		server.Close()
+		if supported != (code == ExitOK) || (supported && starts != 1) || (!supported && starts != 0) {
+			t.Fatalf("supported=%v exit=%d starts=%d", supported, code, starts)
 		}
 	}
 }

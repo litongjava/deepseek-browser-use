@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Validate before building a client: invalid selectors must not launch a backend.
 func validateProfileArgs(args *Args) error {
@@ -23,11 +26,14 @@ func validateProfileArgs(args *Args) error {
 		if args.ProfileDirectory != nil && args.UserDataDir == nil {
 			return usageErrorf("--profile-directory requires --user-data-dir")
 		}
-		if hasProfileSelection(args) {
+		if args.Accessibility && (args.Headless || args.AdbSerial != nil || !regexp.MustCompile(`^:[0-9]{1,5}(\.[0-9]{1,3})?$`).MatchString(derefOr(args.Display, ""))) {
+			return usageErrorf("--accessibility requires headed Linux Chrome with a local --display :N")
+		}
+		if hasProfileSelection(args) || args.Accessibility {
 			switch strings.ToLower(strings.TrimSpace(derefOr(args.Browser, ""))) {
 			case "", "auto", "chrome", "google-chrome":
 			default:
-				return usageErrorf("explicit profile selection requires Chrome; use --browser chrome")
+				return usageErrorf("explicit profile selection and --accessibility require Chrome; use --browser chrome")
 			}
 		}
 	}
@@ -98,23 +104,13 @@ func startWithProfile(client CommandAPI, args *Args, browser string) (*Response,
 	if newOptions && !advertised["keyboard_type"] {
 		return nil, usageErrorf("backend does not support --display/--ephemeral; rebuild it (dsb server build) and restart")
 	}
-	if !hasProfileSelection(args) {
-		params := ObjOf("headless", args.Headless)
-		if browser != "" {
-			params.Set("browser", browser)
-		}
-		if args.FakeMedia {
-			params.Set("fakeMedia", true)
-		}
-		if args.Display != nil {
-			params.Set("display", *args.Display)
-		}
-		if args.Ephemeral {
-			params.Set("ephemeral", true)
-		}
-		return client.Command("start", params, nil, 0, "start")
+	params := ObjOf("headless", args.Headless)
+	if hasProfileSelection(args) || args.Accessibility {
+		browser = "chrome"
 	}
-	params := ObjOf("headless", args.Headless, "browser", "chrome")
+	if browser != "" {
+		params.Set("browser", browser)
+	}
 	if args.Profile != nil {
 		params.Set("profile", *args.Profile)
 	}
@@ -129,6 +125,25 @@ func startWithProfile(client CommandAPI, args *Args, browser string) (*Response,
 	}
 	if args.Display != nil {
 		params.Set("display", *args.Display)
+	}
+	if args.Ephemeral {
+		params.Set("ephemeral", true)
+	}
+	if args.Accessibility {
+		details, err := client.Command("list_methods", ObjOf("filter", "start", "details", true), nil, 0, "list_methods")
+		if err != nil || !details.Ok() {
+			return details, err
+		}
+		supported := false
+		for _, schema := range asArray(objGet(details.Data(), "schemas")) {
+			if objStr(schema, "method") == "start" && strings.Contains(" "+objStr(schema, "parameters")+" ", " accessibility:boolean ") {
+				supported = true
+			}
+		}
+		if !supported {
+			return nil, usageErrorf("backend does not advertise --accessibility; no start request was sent")
+		}
+		params.Set("accessibility", true)
 	}
 	return client.Command("start", params, nil, 0, "start")
 }

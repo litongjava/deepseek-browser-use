@@ -64,7 +64,7 @@ public class CommandTable {
     put("get_diagnostics", "", (svc, id, a) -> RespBodyVo.ok(CommandControl.diagnostics(id)));
     put("cancel_command", "commandId:string!", (svc, id, a) -> RespBodyVo.ok(CommandControl.cancel(id, reqStr(a, "commandId"))));
     // ---------- 实例生命周期 ----------
-    put("start", "headless:boolean browser:string networkRecording:boolean fakeMedia:boolean profile:string userDataDir:string profileDirectory:string display:string ephemeral:boolean", (svc, id, a) -> {
+    put("start", "headless:boolean browser:string networkRecording:boolean fakeMedia:boolean profile:string userDataDir:string profileDirectory:string display:string ephemeral:boolean accessibility:boolean", (svc, id, a) -> {
       // Show the browser window unless headless mode is explicitly requested.
       Boolean headless = a.getBoolean("headless");
       // 不传 browser 时按配置里的默认类型(browser.type / browser.engine)处理,行为与以前一致;
@@ -78,7 +78,7 @@ public class CommandTable {
       long newId = svc.start(id, Boolean.TRUE.equals(headless), requested, networkRecording,
           new ProfileSelection(a.getString("profile"), a.getString("userDataDir"),
               a.getString("profileDirectory")), fakeMedia, a.getString("display"),
-          Boolean.TRUE.equals(a.getBoolean("ephemeral")));
+          Boolean.TRUE.equals(a.getBoolean("ephemeral")), a.getBoolean("accessibility"));
       Kv data = Kv.by("id", newId);
       data.set("networkRecording", networkRecording == null
           ? PlaywrightService.networkRecordMode() + "(按全局配置)"

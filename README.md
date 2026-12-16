@@ -25,6 +25,12 @@ Playwright actions default to 6.5 s and report the blocking state; stable covers
 
 `browserUse.methods()` returns the live registry schema. `browserUse.help()` returns TypeScript declarations; pass a method name for a short signature. See **[Server scripts](docs/server-script.md)** for the API, limits, failure reports and trust boundary.
 
+## Linux Chrome accessibility
+
+New headed Google Chrome processes on Linux try to enable AT-SPI by default. Use `dsb start --browser chrome --display :77` or `await browserUse.start({browser:'chrome', display:':77'})`. The server also recognizes an inherited local X11 `DISPLAY` outside Wayland. Headless, remote displays, other browsers and attached sessions are unchanged.
+
+The server checks Chrome's PID on the user's AT-SPI bus before reporting `data.browser.accessibility: true`. If detection or registration fails, ordinary startup continues with `false` and an `accessibilityNote`. Check desktop accessibility, the user runtime directory, session D-Bus and `/usr/bin/busctl` with JSON support. To require registration, pass `--accessibility` or `accessibility:true` with an explicit local display. To opt out, pass `accessibility:false`. Omission reuses a retained process as launched; conflicting explicit settings require a separate process. No desktop settings or input permissions are changed.
+
 ## Components and operations
 
 | Path | Purpose |

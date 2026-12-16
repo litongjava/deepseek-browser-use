@@ -116,6 +116,11 @@ public final class ChromeLauncher {
 
   /** Same as above; {@code display} overrides the DISPLAY the browser process inherits from this service. */
   public static Launched launch(Path executable, Path userDataDir, List<String> args, long timeoutMs, String display) {
+    return launch(executable, userDataDir, args, timeoutMs, display, null);
+  }
+
+  static Launched launch(Path executable, Path userDataDir, List<String> args, long timeoutMs, String display,
+      LinuxAccessibility accessibility) {
     List<String> command = new ArrayList<>();
     command.add(executable.toString());
     command.add("--user-data-dir=" + userDataDir);
@@ -127,6 +132,9 @@ public final class ChromeLauncher {
       ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
       if (display != null && !display.isBlank()) {
         builder.environment().put("DISPLAY", display);
+      }
+      if (accessibility != null) {
+        accessibility.configure(builder);
       }
       process = builder.start();
     } catch (IOException e) {
@@ -156,12 +164,13 @@ public final class ChromeLauncher {
       // Chrome 拒绝之后不会自己退出(它会变成一个普通浏览器继续跑),所以必须我们自己收掉
       throw new IllegalStateException(REFUSED_MESSAGE);
     }
+    String detail = accessibility == null ? tailText(tail) : "Check the selected X11 display and profile";
     if (!alive) {
       // 「进程已退出」这条路径不用等超时:实测 profile 被占用时新进程几百毫秒就退出了,
       // 所以调用方可以放心地「先试 CDP,失败了再退回托管 profile」
-      throw new ExitedEarlyException("浏览器启动后立即退出(退出码 " + exitCode + ")：" + tailText(tail));
+      throw new ExitedEarlyException("浏览器启动后立即退出(退出码 " + exitCode + ")：" + detail);
     }
-    throw new IllegalStateException("等待调试端口超时(" + timeoutMs + "ms)：" + tailText(tail));
+    throw new IllegalStateException("等待调试端口超时(" + timeoutMs + "ms)：" + detail);
   }
 
   /** 把 Chrome 的 stderr 读干净(不读会把它堵死),顺便找出调试地址 */

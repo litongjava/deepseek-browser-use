@@ -604,6 +604,30 @@ public class PlaywrightService {
    */
   public long start(Long id, boolean headless, String browser, Boolean networkRecording, ProfileSelection selection,
       Boolean fakeMedia, String display, boolean ephemeral) {
+    return start(id, headless, browser, networkRecording, selection, fakeMedia, display, ephemeral, null);
+  }
+
+  /** Omitted accessibility is best effort on new local X11 Chrome processes; true requires registration. */
+  public long start(Long id, boolean headless, String browser, Boolean networkRecording, ProfileSelection selection,
+      Boolean fakeMedia, String display, boolean ephemeral, Boolean accessibility) {
+    if (Boolean.TRUE.equals(accessibility)) {
+      BrowserChoice choice = browser == null || browser.isBlank() ? BrowserChoice.AUTO : BrowserChoice.parse(browser);
+      if (!isLinux() || headless || (choice != BrowserChoice.AUTO && choice != BrowserChoice.CHROME)
+          || !LinuxAccessibility.localDisplay(display)) {
+        throw new IllegalArgumentException("accessibility requires headed Linux Chrome with a local X11 display (e.g. :1)");
+      }
+      browser = "chrome";
+    }
+    pendingAccessibility.set(accessibility);
+    try {
+      return startConfigured(id, headless, browser, networkRecording, selection, fakeMedia, display, ephemeral);
+    } finally {
+      pendingAccessibility.remove();
+    }
+  }
+
+  private long startConfigured(Long id, boolean headless, String browser, Boolean networkRecording, ProfileSelection selection,
+      Boolean fakeMedia, String display, boolean ephemeral) {
     synchronized (PlaywrightService.class) {
       if (display != null && !display.isBlank() && !display.matches("[A-Za-z0-9._-]*:\\d+(\\.\\d+)?")) {
         throw new IllegalArgumentException("display must look like :1 or host:0.0; received: " + display);
@@ -727,6 +751,8 @@ public class PlaywrightService {
       }
       if (current == null) {
         requireUsableDisplay(headless, wantedDisplay);
+      } else {
+        checkAccessibility(current);
       }
       pendingFakeMedia.set(Boolean.TRUE.equals(fakeMedia));
       pendingDisplay.set(wantedDisplay);
@@ -846,6 +872,7 @@ public class PlaywrightService {
     String key = browserKey(headless, display);
     SharedBrowser existing = SIDE_BROWSERS.get(key);
     if (existing != null) {
+      checkAccessibility(existing);
       return existing;
     }
     if (current == null || current.selectedProfile != null || current.ephemeralDir != null
@@ -855,6 +882,7 @@ public class PlaywrightService {
     synchronized (PlaywrightService.class) {
       existing = SIDE_BROWSERS.get(key);
       if (existing != null) {
+        checkAccessibility(existing);
         return existing;
       }
       requireUsableDisplay(headless, display);
@@ -933,6 +961,22 @@ public class PlaywrightService {
   }
 
   private static final ThreadLocal<String> pendingDisplay = new ThreadLocal<>();
+  private static final ThreadLocal<Boolean> pendingAccessibility = new ThreadLocal<>();
+
+  private static void checkAccessibility(SharedBrowser retained) {
+    Boolean requested = pendingAccessibility.get();
+    if (requested == null) {
+      return;
+    }
+    if (retained.accessibilityConfigured != requested) {
+      throw new CommandRefusedException(ActionError.BROWSER_CONFIG_CONFLICT, "accessibility is fixed at Chrome launch",
+          "Use the same accessibility setting, or use a separate service port.");
+    }
+    if (requested) {
+      LinuxAccessibility.resolve(System.getenv()).requireRegistered(retained.process);
+      retained.accessibilityNote = null;
+    }
+  }
 
   private static final ThreadLocal<Boolean> pendingFakeMedia = new ThreadLocal<>();
 
@@ -1154,6 +1198,9 @@ public class PlaywrightService {
     volatile List<String> cdpNotes;
     /** Launched with {@link PlaywrightService#FAKE_MEDIA_ARGS} (synthetic microphone/camera) */
     volatile boolean fakeMedia;
+    // The flags are immutable even when AT-SPI registration could not be confirmed.
+    boolean accessibilityConfigured;
+    volatile String accessibilityNote;
     /** X display the browser window is on; null when headless or unknown. */
     volatile String display;
     /** Throwaway profile deleted when this browser closes; null for persistent profiles. */
@@ -1500,8 +1547,21 @@ public class PlaywrightService {
     if (!userProfile && explicitDirectory == null) {
       seedAutomationPrefs(profileDir);
     }
+    Boolean requested = pendingAccessibility.get();
+    LinuxAccessibility accessibility = null;
+    String accessibilityNote = null;
+    if (LinuxAccessibility.shouldEnable(requested, isLinux(), headless, type, pendingDisplay.get(), System.getenv())) {
+      try {
+        accessibility = LinuxAccessibility.resolve(System.getenv());
+      } catch (IllegalStateException unavailable) {
+        if (Boolean.TRUE.equals(requested) || Thread.currentThread().isInterrupted()) {
+          throw unavailable;
+        }
+        accessibilityNote = unavailable.getMessage();
+      }
+    }
     ChromeLauncher.Launched launched = ChromeLauncher.launch(executable, profileDir, args, CDP_LAUNCH_TIMEOUT_MS,
-        pendingDisplay.get());
+        pendingDisplay.get(), accessibility);
     try {
       Browser browser = playwright().chromium().connectOverCDP(launched.endpoint(),
           new BrowserType.ConnectOverCDPOptions().setTimeout(CDP_CONNECT_TIMEOUT_MS));
@@ -1517,6 +1577,18 @@ public class PlaywrightService {
           null, profileNote, type);
       shared.browser = browser;
       shared.process = launched.process();
+      shared.accessibilityConfigured = accessibility != null;
+      shared.accessibilityNote = accessibilityNote;
+      if (accessibility != null) {
+        try {
+          accessibility.requireRegistered(shared.process);
+        } catch (IllegalStateException unavailable) {
+          if (Boolean.TRUE.equals(requested) || Thread.currentThread().isInterrupted() || !shared.process.isAlive()) {
+            throw unavailable;
+          }
+          shared.accessibilityNote = unavailable.getMessage();
+        }
+      }
       shared.context = context;
       // 用自己写的 CDP 库把 launch 期设置补齐(下载目录 / 权限),并记下浏览器亲口报的身份
       CdpLaunchSupport.record(shared, CdpLaunchSupport.apply(launched.endpoint(), type, profileDir, context));
@@ -1759,6 +1831,8 @@ public class PlaywrightService {
         .set("profileDir", browser.profileDir.toAbsolutePath().toString())
         .set("headless", browser.headless)
         .set("fakeMedia", browser.fakeMedia)
+        .set("accessibility", browser.accessibilityConfigured && browser.accessibilityNote == null)
+        .set("accessibilityNote", browser.accessibilityNote)
         .set("display", browser.display)
         .set("ephemeral", browser.ephemeralDir != null)
         // cdp =自己拉进程 + --remote-debugging-port + connectOverCDP(本机 Chrome / Edge 都走这条),
@@ -12613,6 +12687,9 @@ public class PlaywrightService {
     }
     if (browserOf(instance) != browser) {
       throw new IllegalStateException("Only the main browser can be rebuilt; this task runs in a side browser");
+    }
+    if (browser.accessibilityConfigured) {
+      throw new IllegalStateException("Cannot rebuild an AT-SPI Chrome context; start a new browser instead");
     }
     if (browser.context.pages().stream().anyMatch(page -> !page.isClosed() && !instance.pages.contains(page)
         && (browser.foreignPages.contains(page) || !"about:blank".equals(page.url())))) {
