@@ -44,6 +44,7 @@ dsb --port 10050 server wipe-profile --yes
 - 这个浏览器上的最后一个任务关闭后，浏览器和页面照样保留；`close --close-browser` 只关闭这个任务所在的浏览器，不影响另一个浏览器上的任务。
 - 强杀服务（`server stop --keep-browser` 或 `kill -9`）来不及删除临时 profile，它会留在系统临时目录的 `dsb-ephemeral-*` 下，需要手动清理。
 - `--ephemeral` 只支持 Chrome，不能与 `--profile`、`--user-data-dir` 同用。
+- **Linux 桌面上页面一直没响应时，先截一张桌面图。** 弹出的可能是系统密钥环（keyring）解锁框：Chrome 启动时要向密钥环取加密密钥，没人解锁，所有页面都会卡住，日志里看不到原因。新建的托管 profile 已改用 `--password-store=basic`，不会再弹；此前建的 profile 仍用密钥环，因为换存储方式会丢掉登录状态。遇到解锁框时请用户解锁，或在不需要旧登录状态时用 `server wipe-profile` 重建。
 - 最后一个任务关闭后检查 `ephemeralProfileDeleted`。Windows 文件句柄释放采用最多约两秒的重试等待；仍无法删除时返回 false、`warning` 和 `ephemeralProfilePath`，不能把关闭任务成功当成清理成功。
 
 ## profile 列表与选择规则

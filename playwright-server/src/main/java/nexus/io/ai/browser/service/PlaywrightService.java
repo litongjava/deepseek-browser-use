@@ -346,6 +346,9 @@ public class PlaywrightService {
   /** 启动超时默认值(毫秒):正常启动只要几秒,60 秒足够覆盖冷启动与杀毒软件扫描 */
   private static final double DEFAULT_LAUNCH_TIMEOUT_MS = 60_000;
 
+  /** Marks a managed profile whose cookies were never encrypted with a desktop keyring key */
+  static final String BASIC_STORE_MARKER = "dsb-basic-password-store";
+
   /**
    * 是否开启 Chromium 沙箱
    *
@@ -1538,6 +1541,11 @@ public class PlaywrightService {
         }
       }
     }
+    // Decide before seeding the prefs: a seeded profile no longer looks new.
+    if (isLinux() && !userProfile && extra.stream().noneMatch(arg -> arg.startsWith("--password-store"))
+        && usesBasicPasswordStore(profileDir)) {
+      args.add("--password-store=basic");
+    }
     args.addAll(extra);
     if (!userProfile && explicitDirectory == null) {
       seedAutomationPrefs(profileDir);
@@ -1600,6 +1608,34 @@ public class PlaywrightService {
     } catch (RuntimeException e) {
       ChromeLauncher.stop(launched.process());
       throw e;
+    }
+  }
+
+  /**
+   * Whether a managed profile keeps its cookie key out of the desktop keyring
+   *
+   * <p>
+   * On a Linux desktop Chrome asks the keyring for its encryption key at startup. When the keyring is
+   * locked (remote desktops, automatic login) an unlock dialog appears and every page hangs until
+   * somebody answers it. A new profile therefore uses the basic store and is marked with a file. A
+   * profile without the mark may hold cookies encrypted with the keyring key, and changing the store
+   * would sign the user out everywhere, so it stays as it is.
+   */
+  static boolean usesBasicPasswordStore(Path profileDir) {
+    Path marker = profileDir.resolve(BASIC_STORE_MARKER);
+    if (Files.exists(marker)) {
+      return true;
+    }
+    if (Files.exists(profileDir.resolve("Local State")) || Files.exists(profileDir.resolve("Default"))) {
+      return false;
+    }
+    try {
+      Files.createDirectories(profileDir);
+      Files.writeString(marker, "");
+      return true;
+    } catch (IOException e) {
+      log.warn("Cannot mark the profile for the basic password store: {}", e.getMessage());
+      return false;
     }
   }
 

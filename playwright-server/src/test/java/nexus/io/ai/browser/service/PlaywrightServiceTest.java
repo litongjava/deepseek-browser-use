@@ -196,6 +196,21 @@ public class PlaywrightServiceTest {
         PlaywrightService.FAKE_MEDIA_ARGS);
   }
 
+  /** A new profile avoids the keyring for good; one that may depend on the keyring is left alone */
+  @Test
+  public void onlyNewProfilesUseTheBasicPasswordStore() throws Exception {
+    Path fresh = Files.createTempDirectory("dsb-store").resolve("new");
+    assertTrue(PlaywrightService.usesBasicPasswordStore(fresh));
+    Files.createDirectories(fresh.resolve("Default"));
+    Files.writeString(fresh.resolve("Local State"), "{}");
+    assertTrue("later starts must keep the same store", PlaywrightService.usesBasicPasswordStore(fresh));
+
+    Path existing = Files.createTempDirectory("dsb-store-old");
+    Files.writeString(existing.resolve("Local State"), "{}");
+    assertFalse(PlaywrightService.usesBasicPasswordStore(existing));
+    assertFalse(Files.exists(existing.resolve(PlaywrightService.BASIC_STORE_MARKER)));
+  }
+
   /** Managed profiles get password manager UI disabled without losing existing prefs */
   @Test
   public void seedAutomationPrefsKeepsExistingPrefs() throws Exception {
