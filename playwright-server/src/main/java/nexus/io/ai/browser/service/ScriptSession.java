@@ -134,7 +134,7 @@ final class ScriptSession {
         if (instance == null) { throw new IllegalStateException("No page for this task"); }
         bind(instance);
         if (network == null) {
-          network = new ScriptNetwork(() -> instance.page, playwright, () -> browser.ensureRequestRecorder(instance),
+          network = new ScriptNetwork(playwright, () -> browser.ensureRequestRecorder(instance),
               r -> PlaywrightService.recordResponse(instance,r).request.getStr("requestId"), this::responseBody);
         }
         reply.put("value",network.apply(method,args));

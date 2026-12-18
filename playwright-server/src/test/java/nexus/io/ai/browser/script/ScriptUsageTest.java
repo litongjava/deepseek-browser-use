@@ -72,6 +72,57 @@ public class ScriptUsageTest {
     assertEquals(List.of("second https://example.org"),calls);
   }
 
+  @Test public void networkWaitsListenOnThePageTheyAreCalledOn() {
+    List<Page> owned=new ArrayList<>();
+    List<String> calls=new ArrayList<>();
+    java.util.function.Function<String,Page> tab=name -> {
+      List<java.util.function.Consumer<com.microsoft.playwright.Response>> waiting=new ArrayList<>();
+      com.microsoft.playwright.Response answer=(com.microsoft.playwright.Response)Proxy.newProxyInstance(Page.class.getClassLoader(),
+          new Class<?>[]{com.microsoft.playwright.Response.class},(proxy,method,args) -> switch (method.getName()) {
+            case "url" -> "https://"+name+"/api";
+            case "status" -> 201;
+            case "hashCode" -> System.identityHashCode(proxy);
+            case "equals" -> proxy==args[0];
+            default -> throw new AssertionError(method.toString());
+          });
+      return (Page)Proxy.newProxyInstance(Page.class.getClassLoader(),new Class<?>[]{Page.class},(proxy,method,args) -> {
+        switch (method.getName()) {
+          case "context" -> { return Proxy.newProxyInstance(Page.class.getClassLoader(),
+              new Class<?>[]{com.microsoft.playwright.BrowserContext.class},(c,m,a) -> { throw new AssertionError(m.toString()); }); }
+          case "onResponse" -> { calls.add("on "+name); waiting.add((java.util.function.Consumer<com.microsoft.playwright.Response>)args[0]); return null; }
+          case "offResponse" -> { calls.add("off "+name); waiting.remove(args[0]); return null; }
+          case "reload" -> { waiting.forEach(w -> w.accept(answer)); return null; }
+          case "waitForCondition" -> { assertTrue(((java.util.function.BooleanSupplier)args[0]).getAsBoolean()); return null; }
+          case "hashCode" -> { return System.identityHashCode(proxy); }
+          case "equals" -> { return proxy==args[0]; }
+          default -> throw new AssertionError(method.toString());
+        }
+      });
+    };
+    owned.add(tab.apply("first"));
+    owned.add(tab.apply("second"));
+    PlaywrightCall bridge=new PlaywrightCall(() -> owned.get(0),owned::contains,() -> owned.get(1),123,() -> 300000);
+    ScriptNetwork network=new ScriptNetwork(bridge,() -> true,com.microsoft.playwright.Response::url,id -> "{\"from\":\""+id+"\"}");
+    JSONObject result=ScriptVM.execute(ScriptSchema.input(JSONObject.of("code","""
+        const other = await context.newPage();
+        const out = [];
+        for (const p of [other, page]) {
+          const pending = p.waitForResponse(r => r.status() === 201);
+          p.reload();
+          out.push((await (await pending).json()).from);
+        }
+        return out;
+        """)),req -> {
+      try {
+        Object value="network".equals(req.getString("kind")) ? network.apply(req.getString("method"),req.getJSONObject("params"))
+            : bridge.execute(req.getString("method"),req.getJSONObject("params"));
+        return JSONObject.of("ok",true,"value",value);
+      } catch (RuntimeException e) { return JSONObject.of("ok",false,"message",String.valueOf(e.getMessage())); }
+    });
+    assertEquals(result.toString(),List.of("https://second/api","https://first/api"),result.getJSONArray("result"));
+    assertEquals(List.of("on second","off second","on first","off first"),calls);
+  }
+
   @Test public void promiseMethodsWorkOnCallsThatReturnOrThrowAtOnce() {
     List<String> scripts=new ArrayList<>();
     PlaywrightCall bridge=bridge((proxy,method,args) -> {

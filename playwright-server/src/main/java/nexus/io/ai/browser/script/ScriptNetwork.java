@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.microsoft.playwright.*;
@@ -14,16 +13,15 @@ import com.microsoft.playwright.*;
 /** Exact request/response handles are scoped to one invocation, never looked up by URL alone. */
 public final class ScriptNetwork implements AutoCloseable {
   private record Watch(Page page,ArrayDeque<JSONObject> pending,Runnable remove) {}
-  private final Supplier<Page> currentPage;
   private final BooleanSupplier startRecorder;
   private final Function<Response,String> requestId;
   private final Function<String,String> readBody;
   private final PlaywrightCall bridge;
   private final Map<Integer,Watch> watches = new HashMap<>();
   private int serial;
-  public ScriptNetwork(Supplier<Page> currentPage, PlaywrightCall bridge, BooleanSupplier startRecorder,
+  public ScriptNetwork(PlaywrightCall bridge, BooleanSupplier startRecorder,
       Function<Response,String> requestId, Function<String,String> readBody) {
-    this.currentPage=currentPage; this.bridge=bridge; this.startRecorder=startRecorder;
+    this.bridge=bridge; this.startRecorder=startRecorder;
     this.requestId=requestId; this.readBody=readBody;
   }
 
@@ -31,7 +29,7 @@ public final class ScriptNetwork implements AutoCloseable {
     if ("body".equals(op)) { return readBody.apply(args.getString("id")); }
     int id=args.getIntValue("id");
     return switch (op) {
-      case "begin" -> begin(args.getBooleanValue("response"));
+      case "begin" -> begin(args.getIntValue("page"),args.getBooleanValue("response"));
       case "end" -> { Watch w=watches.remove(id); if (w!=null) { w.remove.run(); } yield null; }
       case "next" -> {
         Watch w=watches.get(id); if(w==null){throw new IllegalArgumentException("Expired network wait");}
@@ -44,9 +42,9 @@ public final class ScriptNetwork implements AutoCloseable {
     };
   }
 
-  private int begin(boolean response) {
+  private int begin(int handle,boolean response) {
     if (!startRecorder.getAsBoolean()) { throw new IllegalStateException("Network recording disabled"); }
-    Page page=currentPage.get();
+    if (!(bridge.receiver("page",handle) instanceof Page page)) { throw new IllegalArgumentException("Network waits need a page"); }
     int id=++serial;
     ArrayDeque<JSONObject> queue=new ArrayDeque<>();
     if(response){

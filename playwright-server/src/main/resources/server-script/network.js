@@ -1,4 +1,4 @@
-function installNetwork(page,strict,call,decode) {
+function installNetwork(page,pageId,call,decode) {
   const req = raw => decode(raw.ref);
   const resp = raw => {
     let body;
@@ -14,7 +14,7 @@ function installNetwork(page,strict,call,decode) {
   for (const [name,response] of [['waitForRequest',false],['waitForResponse',true]]) {
     page[name] = (test,options={}) => {
       // Subscribe before returning: Promise.all([waitForResponse(...), locator.click()]) must not miss the event.
-      const id=call('begin',{response}), deadline=Date.now()+(options.timeout ?? 30000);
+      const id=call('begin',{response,page:pageId}), deadline=Date.now()+(options.timeout ?? 30000);
       let promise;
       const wait = async () => {
         try {

@@ -74,7 +74,7 @@ function installPlaywright(invoke, run, handlers) {
         }
         return proxy;
       };
-      if (!id) installNetwork(extras,strict,(op,params)=>invoke('network',op,params),decode);
+      installNetwork(extras,id,(op,params)=>invoke('network',op,params),decode);
     }
     if (kind==='route') extras.fulfill=(o={}) => {
       const {json,...opts}=o;
