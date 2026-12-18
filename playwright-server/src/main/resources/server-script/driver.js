@@ -18,8 +18,19 @@ const complete = value => {
 const fail = error => {
   const frames=String(error?.stack || '').split('\n');
   const frame=frames.find(s=>/^\s*at .*<input>:\d+/.test(s));
+  const message=String(error?.message ?? error);
+  // Facts about the script text alone. They stay available when a sensitive script hides its message.
+  const type=[SyntaxError,ReferenceError,TypeError,RangeError].find(kind => error instanceof kind)?.name || 'Error';
+  // AsyncFunction puts two header lines before the script; the parser reports its own line. The engine
+  // reports line 1 when it does not know the line, which then falls outside the script.
+  const line=error?.loc?.line || Number(/<input>:(\d+)/.exec(frame || '')?.[1])-2;
+  const spelled=name => name && input.code.includes(name) ? name : undefined;
+  const missing=spelled(type==='ReferenceError' ? /^'?([\w$]+)'? is not defined$/.exec(message)?.[1] : undefined);
+  const property=spelled(type==='TypeError' ? /^cannot read property '([\w$]+)' of (?:undefined|null)$/.exec(message)?.[1] : undefined);
+  const lines=String(input.code).split('\n');
   complete({ok: false, code: String(error?.code || 'SCRIPT_ERROR'),
-    message: String(error?.message ?? error).slice(0, 600), frame: frame?.trim().slice(0,160), step: Number(error?.step) || 0});
+    message: message.slice(0, 600), frame: frame?.trim().slice(0,160), step: Number(error?.step) || 0,
+    cause: {type, line: line>=1 && line<=lines.length ? line : undefined, missing, property}});
 };
 globalThis.setTimeout = (fn, delay=0, ...args) => {
   if (typeof fn !== 'function' || !Number.isFinite(Number(delay))) throw Error('setTimeout requires a function and a finite delay in ms');

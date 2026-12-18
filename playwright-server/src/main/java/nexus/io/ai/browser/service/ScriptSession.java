@@ -63,8 +63,9 @@ final class ScriptSession {
     if (!ok) {
       int index = result.getIntValue("step");
       data.set("errorCode", exhausted ? "STEP_LIMIT" : result.getString("code")).set("failedStep",
-          index > 0 && index <= steps.size() ? Kv.by("step",index).set("method",steps.get(index-1).get("method"))
+          index > 0 && index <= steps.size() ? failed(steps.get(index-1),index)
           : Kv.by("step", steps.size()+1).set("method", "script"));
+      if (result.getJSONObject("cause")!=null) { data.set("cause",result.getJSONObject("cause")); }
       if (result.getString("frame")!=null) { data.set("frame",safe(result.getString("frame"))); }
     }
     if ((!ok || params.getBooleanValue("state")) && !privateState && !params.getBooleanValue("sensitive") && browser.getInstance(id) != null) {
@@ -76,6 +77,11 @@ final class ScriptSession {
     }
     response.setData(data);
     return response;
+  }
+
+  private static Kv failed(Kv step, int index) {
+    Kv failed = Kv.by("step",index).set("method",step.get("method"));
+    return step.get("reason") == null ? failed : failed.set("reason",step.get("reason"));
   }
 
   RespBodyVo journal(RespBodyVo result) {
@@ -136,6 +142,8 @@ final class ScriptSession {
     } catch (RuntimeException error) {
       String message = hidden || privateValue ? "[redacted]" : target == null ? ScriptDiagnostic.message(error.getMessage())
           : ScriptDiagnostic.failure(method,target,args.getJSONArray("args"),error);
+      String reason = ScriptDiagnostic.reason(error);
+      if (reason != null) { entry.set("reason",reason); }
       reply = JSONObject.of("ok",false,"code","SCRIPT_CALL_FAILED","message",safe(message));
       if (playwright != null && params.getBooleanValue("failureScreenshot") && !privateState) {
         CommandControl.checkpoint("script-failure-screenshot");

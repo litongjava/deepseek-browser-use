@@ -10,6 +10,8 @@
 
 默认 `dsb start` 显示窗口；`--headful` 保留兼容，`--headless` 显式无头，两个开关不能同用。协议 `headless` 默认 `false`，批量命令相同。
 
+**不指定 profile 时沿用已打开的浏览器。** 服务里已有用命名 profile 打开的 Chrome，而新任务没有指定 profile 和其他浏览器时，直接在这个 Chrome 里开页签，并用它的登录状态；返回的 `data.browser` 写明实际 profile。临时 profile 不共用。需要不带登录状态的浏览器时，用 `--ephemeral` 并换 `--port`。
+
 **有头和无头可以同时运行。** 显示方式在浏览器启动时固定，所以同一个 Chrome 不能中途切换。服务里已有浏览器、而新任务要的显示方式不同（例如已有无头浏览器，新任务要 `--display :1`）时，服务会在同一端口另起一个 Chrome 给它，按显示方式区分：之后同样显示方式的任务都加入这个 Chrome。条件是两边都用本机 Chrome，且没有指定 `--profile`、`--user-data-dir`、`--ephemeral` 或 `--fake-media`；不满足时仍返回 `BROWSER_CONFIG_CONFLICT`，按 `hint` 处理。
 
 测语音/视频通话用 `--fake-media`（假麦克风/摄像头，仅 Chromium 系）；它与显示模式一样在浏览器启动时固定。

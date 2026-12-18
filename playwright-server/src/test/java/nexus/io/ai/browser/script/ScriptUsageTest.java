@@ -64,6 +64,35 @@ public class ScriptUsageTest {
     assertTrue(scripts.toString(),scripts.get(0).contains("fetch('/x').then(") && !scripts.get(0).contains("async"));
   }
 
+  @Test public void scriptsCanParseUrlsAndRejectHostsTheyCannotTrust() {
+    JSONObject result=ScriptVM.execute(ScriptSchema.input(JSONObject.of("code","""
+        const origin = u => { try { return new URL(u).origin; } catch (e) { return e.name; } };
+        const u = new URL('../b?x=1#h', 'https://Example.com:443/a/c');
+        u.searchParams.set('q', 'a b');
+        return [origin('https://github.com/login?x'), origin('https://github.com@evil.com/'), origin('https://evil.com\\\\@github.com/'),
+          origin('https://github.com%2eevil.com/'), origin('nope'), u.href, JSON.stringify({u: new URL('http://a.com')}),
+          new URLSearchParams({a: '1&2'}).toString()];
+        """)),req -> JSONObject.of("ok",true));
+    assertEquals(result.toString(),List.of("https://github.com","https://evil.com","https://evil.com","TypeError","TypeError",
+        "https://example.com/b?x=1&q=a+b#h","{\"u\":\"http://a.com/\"}","a=1%262"),result.getJSONArray("result"));
+  }
+
+  @Test public void failuresReportTheScriptLineWithoutTheMessage() {
+    java.util.function.Function<String,JSONObject> cause=code -> ScriptVM.execute(ScriptSchema.input(
+        JSONObject.of("code",code,"args",JSONObject.of("p","hunter2"))),req -> JSONObject.of("ok",true)).getJSONObject("cause");
+    assertEquals(JSONObject.of("type","ReferenceError","missing","Buffer"),cause.apply("const a = 1;\nBuffer.from('x');"));
+    assertEquals(JSONObject.of("type","TypeError","property","c"),cause.apply("const a = {};\na.b.c;"));
+    assertEquals(JSONObject.of("type","SyntaxError","line",3),cause.apply("let a;\n\nlet = = 2;"));
+    assertEquals(JSONObject.of("type","Error","line",1),cause.apply("throw new Error(browserUse.args.p);"));
+    assertEquals(JSONObject.of("type","ReferenceError","line",1),cause.apply("throw new ReferenceError(browserUse.args.p + ' is not defined');"));
+  }
+
+  @Test public void pageFailuresMapToFixedWords() {
+    assertEquals("not_found",ScriptDiagnostic.reason(new com.microsoft.playwright.TimeoutError("Timeout 6500ms exceeded.\n  - waiting for locator(\"#x\")")));
+    assertEquals("several_matches",ScriptDiagnostic.reason(new RuntimeException("strict mode violation: hunter2")));
+    assertNull(ScriptDiagnostic.reason(new RuntimeException("hunter2")));
+  }
+
   @Test public void actionDefaultsLeaveExplicitWaitAndNavigationAlone() {
     AtomicLong remaining=new AtomicLong(300000);
     List<Double> timeouts=new ArrayList<>();

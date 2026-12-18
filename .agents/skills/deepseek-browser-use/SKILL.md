@@ -40,7 +40,7 @@ return await page.getByRole("main").innerText();
    `const r=await browserUse.getTitle()` 后，`return r` 读 `.data.title`，`return {r}` 读 `.r.data.title`；`--state` 时路径前加 `.result`。
 7. **查参数。** `dsb -e 'return browserUse.help("get_browser_state")' --raw`。`page`、locator 和 `expect` 使用 Playwright 命名；注册方法的 snake_case 和 camelCase 指向同一函数。失败时读步骤号和现场状态，不要把未确认的动作当作未执行。
 
-Playwright 动作默认 6.5 秒，持续遮挡会提前报出阻挡元素；显式超时、导航和等待不变。`setTimeout`/`clearTimeout` 受脚本剩余时间限制；页面全局变量写在 `page.evaluate` 内。点击前 `const pending=page.waitForEvent('popup')`，点击后 `await pending`；注册点击的 `expectPopup` 也可返回 `sameTabNavigated` 和 `urlAfter`，不要重击。
+Playwright 动作默认 6.5 秒，持续遮挡会提前报出阻挡元素；显式超时、导航和等待不变。`setTimeout`/`clearTimeout` 受脚本剩余时间限制；脚本可直接用 `URL` 和 `URLSearchParams`；其他页面全局变量写在 `page.evaluate` 内。点击前 `const pending=page.waitForEvent('popup')`，点击后 `await pending`；注册点击的 `expectPopup` 也可返回 `sameTabNavigated` 和 `urlAfter`，不要重击。
 
 ## 常用 browserUse 签名速查
 

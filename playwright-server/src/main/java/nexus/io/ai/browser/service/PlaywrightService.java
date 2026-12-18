@@ -662,12 +662,28 @@ public class PlaywrightService {
           throw new IllegalArgumentException("Explicit Chrome profiles require browser=chrome (or auto)");
         }
         browser = "chrome";
+      } else if (reusableProfile(sharedBrowser, headless, browser) != null) {
+        profile = sharedBrowser.selectedProfile;
+        browser = "chrome";
       }
       return startSelected(id, headless, browser, networkRecording, profile, fakeMedia, display);
     }
   }
 
   private static final String EPHEMERAL_SOURCE = "ephemeral";
+
+  /**
+   * The named profile of the running browser, for a start that names neither a profile nor another browser. Such a
+   * start asks for any page, so it shares the open browser; the reply still says which profile that is. A throwaway
+   * browser stays private to the tasks that asked for one.
+   */
+  static BrowserProfile reusableProfile(SharedBrowser current, boolean headless, String browser) {
+    if (current == null || current.selectedProfile == null || current.ephemeralDir != null || current.headless != headless) {
+      return null;
+    }
+    BrowserChoice choice = browser == null || browser.isBlank() ? BrowserChoice.AUTO : BrowserChoice.parse(browser);
+    return choice == BrowserChoice.AUTO || choice == BrowserChoice.CHROME ? current.selectedProfile : null;
+  }
 
   /** Reuses the running throwaway browser, or prepares a new private directory for one. */
   private static BrowserProfile ephemeralProfile(boolean headless) {
@@ -1271,7 +1287,7 @@ public class PlaywrightService {
    * <p>
    * 浏览器类型、有头/无头、可执行文件、profile 目录都是浏览器级别的属性,同一个浏览器不能中途切换:
    * <ul>
-   * <li>正在跑的浏览器与这次请求**完全一致** → 直接复用;</li>
+   * <li>正在跑的浏览器与这次请求**完全一致** → 直接复用;没指定 profile 的请求沿用已打开的命名 profile(见 reusableProfile);</li>
    * <li>A configuration change requires explicitly closing the retained browser first.</li>
    * <li>不一致而还有任务在跑 → 明确报错,既不悄悄沿用旧配置,也不把别人的页签弄没。</li>
    * </ul>

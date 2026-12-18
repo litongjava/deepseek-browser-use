@@ -91,6 +91,19 @@ public final class ScriptDiagnostic {
     return "Script failed";
   }
 
+  /** A fixed word for why a page call failed. It never contains page or argument text, so sensitive scripts may return it. */
+  public static String reason(RuntimeException error) {
+    String text=error.getMessage()==null?"":error.getMessage();
+    if (text.contains("strict mode violation")) { return "several_matches"; }
+    if (text.contains("has been closed") || text.contains("context was destroyed")) { return "page_changed"; }
+    if (text.contains("intercepts pointer events") || text.startsWith("[ELEMENT_OBSCURED]")) { return "covered"; }
+    if (error.getCause() instanceof AssertionError) { return "expectation_not_met"; }
+    if (error instanceof TimeoutError || text.contains("Timeout ")) {
+      return text.contains("waiting for") && !text.contains("resolved to")?"not_found":"timeout";
+    }
+    return null;
+  }
+
   public static String failure(String method, Object target, JSONArray args, RuntimeException error) {
     String text=error.getMessage();
     if (text == null) { return "Script failed"; }

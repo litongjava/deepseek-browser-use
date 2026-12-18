@@ -151,6 +151,22 @@ public class BrowserProfileServiceTest {
     }
   }
 
+  @Test public void startsWithoutAProfileShareTheOpenNamedBrowser() throws Exception {
+    BrowserProfile one = new BrowserProfile("one", named.toString(), "Default", "named", true, null, "named");
+    PlaywrightService.SharedBrowser shared = new PlaywrightService.SharedBrowser(Path.of(one.userDataDir()),
+        ChromeBrowser.executablePath(), true, false, false, null, null, BrowserChoice.CHROME);
+    assertNull(PlaywrightService.reusableProfile(null, false, null));
+    assertNull(PlaywrightService.reusableProfile(shared, false, null));
+    shared.selectedProfile = one;
+    for (String browser : new String[] {null, "", "auto", "chrome"}) {
+      assertSame(one, PlaywrightService.reusableProfile(shared, false, browser));
+    }
+    assertNull(PlaywrightService.reusableProfile(shared, false, "firefox"));
+    assertNull(PlaywrightService.reusableProfile(shared, true, null));
+    shared.ephemeralDir = Path.of(one.userDataDir());
+    assertNull(PlaywrightService.reusableProfile(shared, false, null));
+  }
+
   @Test public void commandLineOwnershipDistinguishesDefaultAndCustomRoots() {
     assertFalse(BrowserProfileService.commandUsesRoot("chrome.exe --type=renderer", source, true));
     assertTrue(BrowserProfileService.commandUsesRoot("chrome.exe", source, true));

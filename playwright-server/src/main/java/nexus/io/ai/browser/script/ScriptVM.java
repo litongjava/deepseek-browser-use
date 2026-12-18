@@ -38,7 +38,7 @@ public final class ScriptVM {
     if (bootstrap == null) {
       String source = "const defaultCatalog="+ScriptSchema.catalog().toJSONString()+";\n"
           + resource("/META-INF/resources/webjars/acorn/8.15.0/dist/acorn.js") + "\n"
-          + resource("/server-script/network.js") + "\n" + resource("/server-script/playwright.js") + "\n" + resource("/server-script/bindings.js")
+          + resource("/server-script/url.js") + "\n" + resource("/server-script/network.js") + "\n" + resource("/server-script/playwright.js") + "\n" + resource("/server-script/bindings.js")
           + "\n" + resource("/server-script/driver.js");
       int ptr = engine.compile(source);
       bootstrap = engine.readCompiled(ptr);
