@@ -7,6 +7,24 @@ description: 使用 dsb 操作可见浏览器、读取网页、填表、验证�
 
 仅用 `dsb`。一项任务只有一个浏览器操作者；复用宿主绑定，不要重复分配 id。不确定是否已生效，先观察，绝不重放提交、发送或支付。查询不授权登录或下单。登录、验证码、支付需要人工时，保留可见页面，调用 `browserUse.requestHumanInput` 并立即在对话中通知用户、等待回复。
 
+## 一次写多个步骤
+
+每次调用都要等一次模型回复，所以把已能预料的步骤写进同一段脚本，不要一个动作一次调用：
+
+1. **先看全。** 一次返回要用到的控件：角色、名称、是否勾选。只返回需要的字段，不要用 `head -c` 截断整页输出再重看。
+2. **再连续操作。** 用 `getByRole`/`getByLabel` 定位，依次填写、勾选、翻到下一步，中间用 `expect` 等页面就绪，最后返回核对结果。序号点击在页面变化后会失效，不适合连续操作。
+3. **只在需要判断时分开。** 登录、验证码、弹窗内容未知、提交或付款前停下来看结果。
+
+```js
+for (const name of browserUse.args.permissions) await page.getByRole("checkbox", {name}).check();
+await page.getByLabel("Name").fill(browserUse.args.name);
+await page.getByRole("button", {name: "Continue"}).click();
+await expect(page.getByRole("heading", {name: "Summary"})).toBeVisible();
+return await page.getByRole("main").innerText();
+```
+
+脚本里的调用出错即抛出，可用 `try/catch` 或 `.catch()` 处理可选步骤。复选框被样式层遮住时点它的标签文字。
+
 ## 选择 dsb 入口
 
 宿主提供支持 `code` 的 dsb `Browser` 工具且允许使用时，直接传 `dsb -e` 的 JavaScript，例如 `Browser({code:"await page.goto(browserUse.args.url); return await page.title()", args:{url:"https://example.org"}, state:true})`。按需工具先加载。查看工具说明里的 `Task binding`；未绑定也可直接发页面代码，工具会等待本地后端就绪、绑定或复用任务，缺少页面时启动可见浏览器。不要先执行 Bash、读日志或试探绑定。手动 `start`、`attach`、`close` 或仅查帮助时传 `ensure_page:false`。不要并用两个入口控制同一任务。

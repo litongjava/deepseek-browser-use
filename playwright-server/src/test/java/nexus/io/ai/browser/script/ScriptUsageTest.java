@@ -43,6 +43,27 @@ public class ScriptUsageTest {
     assertTrue(result.toString(),result.getBooleanValue("result")); assertEquals(3,calls[0]);
   }
 
+  @Test public void promiseMethodsWorkOnCallsThatReturnOrThrowAtOnce() {
+    List<String> scripts=new ArrayList<>();
+    PlaywrightCall bridge=bridge((proxy,method,args) -> {
+      if (method.getName().equals("fill")) { throw new IllegalStateException("covered"); }
+      if (method.getName().equals("evaluate")) { scripts.add(String.valueOf(args[0])); return null; }
+      return "Title";
+    },new AtomicLong(300000));
+    JSONObject result=ScriptVM.execute(ScriptSchema.input(JSONObject.of("code","""
+        const seen=[];
+        seen.push(await page.fill("#a","x").catch(e => e.message.includes('covered') ? 'caught' : e.message));
+        seen.push(await page.title().then(t => t + '!').catch(() => 'no').finally(() => seen.push('done')));
+        await page.evaluate(() => fetch('/x').then(r => r.status));
+        page.title().then(t => seen.concat(t))
+        """)),req -> {
+      try { return JSONObject.of("ok",true,"value",bridge.execute(req.getString("method"),req.getJSONObject("params"))); }
+      catch (RuntimeException e) { return JSONObject.of("ok",false,"message",String.valueOf(e.getMessage())); }
+    });
+    assertEquals(result.toString(),"[\"caught\",\"done\",\"Title!\",\"Title\"]",result.getJSONArray("result").toString());
+    assertTrue(scripts.toString(),scripts.get(0).contains("fetch('/x').then(") && !scripts.get(0).contains("async"));
+  }
+
   @Test public void actionDefaultsLeaveExplicitWaitAndNavigationAlone() {
     AtomicLong remaining=new AtomicLong(300000);
     List<Double> timeouts=new ArrayList<>();

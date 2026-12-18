@@ -224,6 +224,10 @@ func startBackend(repoDir string, port int, engine string, jar string, timeout f
 		out.Warn(warning)
 	}
 	out.Line(fmt.Sprintf("启动后端:%s %s", java, strings.Join(arguments, " ")))
+	if display := serverDisplay(runtime.GOOS, os.Getenv); display != "" {
+		os.Setenv("DISPLAY", display)
+		out.Line("DISPLAY 未设置,使用配置的 display:" + display)
+	}
 	pid, err := launchDetached(java, arguments, repoDir, layout.outLog(), layout.errLog())
 	if err != nil {
 		return false, transportErrorf("启动后端失败:%v", err)

@@ -46,6 +46,8 @@ type Config struct {
 	RepoDir string `json:"repoDir,omitempty"`
 	// Jar 可选:显式指定本机要用的后端 jar。
 	Jar string `json:"jar,omitempty"`
+	// Display 可选:启动本机后端时环境里没有 DISPLAY 就用它,例如 ":1"(仅 Linux)。
+	Display string `json:"display,omitempty"`
 	// Host / Port 是「没给 --host/--port/--use 时」的默认目标。
 	Host string `json:"host,omitempty"`
 	Port int    `json:"port,omitempty"`
@@ -82,6 +84,7 @@ func loadConfig() (*Config, string, error) {
 	config := &Config{
 		RepoDir: objStr(value, "repoDir"),
 		Jar:     objStr(value, "jar"),
+		Display: objStr(value, "display"),
 		Host:    objStr(value, "host"),
 		Targets: map[string]Target{},
 	}

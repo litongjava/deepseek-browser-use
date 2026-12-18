@@ -43,11 +43,33 @@ for (const [key,expr] of Object.entries({location:'location.href',document:'docu
   const hint=()=>{ throw Error(`${key} is a page global; use await page.evaluate(() => ${expr})`); };
   Object.defineProperty(globalThis,key,{get:hint,set:hint});
 }
+const syntax = {ecmaVersion: 'latest', allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true};
+// Server calls return plain values and throw at once, so `page.click(x).catch(f)` would fail on the
+// value. Make each call followed by then/catch/finally a real Promise. Page code is left alone.
+const settleCalls = source => {
+  const edits = [];
+  const has = (node, type) => !!node && typeof node === 'object' && (node.type === type || Object.values(node).some(v => has(v, type)));
+  const visit = node => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (node.type === 'CallExpression') {
+      const callee = node.callee, name = callee.type === 'MemberExpression' && !callee.computed ? callee.property.name : '';
+      if (/^(then|catch|finally)$/.test(name) && callee.object.type === 'CallExpression' && !has(callee.object, 'YieldExpression')) {
+        edits.push([callee.object.start, '(async()=>'], [callee.object.end, ')()']);
+      }
+      if (/^(evaluate|evaluateAll|evaluateHandle|waitForFunction|addInitScript|\$eval|\$\$eval)$/.test(name)) return visit(callee);
+    }
+    Object.values(node).forEach(visit);
+  };
+  visit(acorn.parse(source, syntax).body);
+  edits.sort((a, b) => b[0] - a[0]);
+  for (const [at, text] of edits) source = source.slice(0, at) + text + source.slice(at);
+  return source;
+};
 try {
   installBindings({...defaultCatalog,...input}, json => bridge('step', json), json => bridge('suggest',json));
-  let source = input.code;
-  const program = acorn.parse(source, {ecmaVersion: 'latest', allowReturnOutsideFunction: true,
-    allowAwaitOutsideFunction: true});
+  let source = settleCalls(input.code);
+  const program = acorn.parse(source, syntax);
   const last = program.body.at(-1);
   if (last?.type === 'ExpressionStatement') {
     source = source.slice(0, last.start) + 'return (' + source.slice(last.expression.start, last.expression.end) + '\n);';

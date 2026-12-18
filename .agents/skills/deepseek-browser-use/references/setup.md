@@ -51,6 +51,8 @@ dsb health
 dsb -e 'await page.goto("data:text/html,<title>local</title>"); await expect(page).toHaveTitle("local")' # 用自己的测试任务验证
 ```
 
+从 SSH 或系统服务启动后端时通常没有 `DISPLAY`，可见浏览器会报 `DISPLAY_UNAVAILABLE`。在 `~/.dsb/config.json` 加 `"display": ":1"`（换成实际的 X/VNC display），下次启动后端即生效；已有 `DISPLAY` 时不覆盖。
+
 也可直接运行发行包：`java -jar deepseek-browser-use-<版本>-<平台>.jar`，发行包内嵌 Chromium 和 Playwright driver。
 
 起不来时看 `dsb server logs --lines 80`，按日志处理；常见原因是 JDK 版本不对、端口被占用、首次运行需下载 Playwright 浏览器资源。

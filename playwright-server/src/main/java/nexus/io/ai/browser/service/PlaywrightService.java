@@ -845,7 +845,7 @@ public class PlaywrightService {
     String wayland = System.getenv("WAYLAND_DISPLAY");
     if ((x11 == null || x11.isBlank()) && (wayland == null || wayland.isBlank())) {
       throw new CommandRefusedException(ActionError.DISPLAY_UNAVAILABLE, "This service has no DISPLAY, so a headed browser cannot open",
-          "Pass --display :1 for an existing X/VNC session, or --headless when no one needs to see the window.");
+          "Pass --display :1 (browserUse.start({display: \":1\"}) in a script) for an existing X/VNC session, or --headless when no one needs to see the window. \"display\": \":1\" in ~/.dsb/config.json makes it the default at the next server start.");
     }
   }
 
