@@ -9318,10 +9318,17 @@ public class PlaywrightService {
     });
   }
 
+  /** 开一个归这个任务所有的页签并带到最前:有头窗口被遮住时会丢掉真实鼠标输入。不改当前页。 */
+  Page openPage(BrowserInstance inst) {
+    Page page = inst.context.newPage();
+    claimPage(inst, page);
+    activate(page);
+    return page;
+  }
+
   public RespBodyVo newTab(Long browserId, String url) {
     return withInstance(browserId, inst -> {
-      Page page = inst.context.newPage();
-      claimPage(inst, page);
+      Page page = openPage(inst);
       if (url != null && !url.isEmpty()) {
         page.navigate(url);
       }

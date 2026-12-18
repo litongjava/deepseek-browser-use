@@ -12,6 +12,7 @@ import java.util.function.*;
 public final class PlaywrightCall {
   private final Supplier<Page> current;
   private final Predicate<Page> owns;
+  private final Supplier<Page> opener;
   private final long task;
   private final LongSupplier remainingMs;
   private final Set<Page> explicitDefaults=Collections.newSetFromMap(new IdentityHashMap<>());
@@ -32,8 +33,8 @@ public final class PlaywrightCall {
       decisions.add(target);
     }
   }
-  public PlaywrightCall(Supplier<Page> current, Predicate<Page> owns, long task, LongSupplier remainingMs) {
-    this.current=current; this.owns=owns; this.task=task; this.remainingMs=remainingMs;
+  public PlaywrightCall(Supplier<Page> current, Predicate<Page> owns, Supplier<Page> opener, long task, LongSupplier remainingMs) {
+    this.current=current; this.owns=owns; this.opener=opener; this.task=task; this.remainingMs=remainingMs;
   }
   private Class<?> api(Object obj) {
     return PlaywrightSurface.APIS.stream().filter(c -> c.isInstance(obj)).findFirst().orElse(null);
@@ -84,6 +85,11 @@ public final class PlaywrightCall {
     if (!PlaywrightSurface.scopeAllows(api,name)) { throw new IllegalArgumentException(method+" affects the shared browser outside this task; use task lifecycle commands"); }
     if (!PlaywrightSurface.NAMES.get(group).contains(name)) { throw new IllegalArgumentException("Unknown Playwright member: "+method); }
     if (receiver instanceof BrowserContext ctx && name.equals("pages")) { return pack(ctx.pages().stream().filter(owns).toList()); }
+    if (receiver instanceof BrowserContext && name.equals("newPage")) {
+      if (!args.isEmpty()) { throw new IllegalArgumentException("context.newPage takes no arguments; call goto(url) on the returned page"); }
+      // The context is shared. Opening through the task makes the page its own before the script sees it.
+      return pack(opener.get());
+    }
     if (name.equals("setViewportSize") && args.size()==1) {
       JSONObject size=args.getJSONObject(0); args=JSONArray.of(size.get("width"),size.get("height"));
     }

@@ -25,7 +25,7 @@ final class PlaywrightSurface {
   }
   static boolean scopeAllows(Class<?> api, String name) {
     if (api == Browser.class) { return Set.of("isConnected","version").contains(name); }
-    if (api == BrowserContext.class) { return Set.of("pages","browser","grantPermissions","request").contains(name); }
+    if (api == BrowserContext.class) { return Set.of("pages","newPage","browser","grantPermissions","request").contains(name); }
     return !(api == APIRequestContext.class && Set.of("dispose","storageState").contains(name)) && !name.equals("unrouteAll");
   }
   static boolean signature(Method m) {

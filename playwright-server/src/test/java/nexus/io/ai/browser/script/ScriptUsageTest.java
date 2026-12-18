@@ -22,7 +22,7 @@ public class ScriptUsageTest {
 
   private PlaywrightCall bridge(InvocationHandler handler, AtomicLong remaining) {
     Page page=(Page)Proxy.newProxyInstance(Page.class.getClassLoader(),new Class<?>[]{Page.class},handler);
-    return new PlaywrightCall(() -> page,p -> p==page,123,remaining::get);
+    return new PlaywrightCall(() -> page,p -> p==page,() -> { throw new AssertionError("no new page expected"); },123,remaining::get);
   }
 
   @Test public void guestRegexSelectsTypedOverloadsAndNestedOptionSetters() {
@@ -41,6 +41,35 @@ public class ScriptUsageTest {
         return true;
         """)),req -> JSONObject.of("ok",true,"value",bridge.execute(req.getString("method"),req.getJSONObject("params"))));
     assertTrue(result.toString(),result.getBooleanValue("result")); assertEquals(3,calls[0]);
+  }
+
+  @Test public void contextNewPageOpensAPageTheTaskOwns() {
+    List<Page> owned=new ArrayList<>();
+    List<String> calls=new ArrayList<>();
+    java.util.function.Function<String,Page> tab=name -> (Page)Proxy.newProxyInstance(Page.class.getClassLoader(),new Class<?>[]{Page.class},
+        (proxy,method,args) -> switch (method.getName()) {
+          case "context" -> Proxy.newProxyInstance(Page.class.getClassLoader(),new Class<?>[]{com.microsoft.playwright.BrowserContext.class},
+              (c,m,a) -> { if (m.getName().equals("pages")) { return List.copyOf(owned); } throw new AssertionError("shared context: "+m); });
+          case "title" -> name;
+          case "navigate" -> { calls.add(name+" "+args[0]); yield null; }
+          case "hashCode" -> System.identityHashCode(proxy);
+          case "equals" -> proxy==args[0];
+          default -> throw new AssertionError(method.toString());
+        });
+    owned.add(tab.apply("first"));
+    PlaywrightCall bridge=new PlaywrightCall(() -> owned.get(0),owned::contains,() -> { owned.add(tab.apply("second")); return owned.get(1); },123,() -> 300000);
+    JSONObject result=ScriptVM.execute(ScriptSchema.input(JSONObject.of("code","""
+        const other = await context.newPage();
+        await other.goto('https://example.org');
+        let refused;
+        try { await context.newPage('https://example.org'); } catch (e) { refused = e.message; }
+        return [other.title(), page.title(), context.pages().length, refused];
+        """)),req -> {
+      try { return JSONObject.of("ok",true,"value",bridge.execute(req.getString("method"),req.getJSONObject("params"))); }
+      catch (RuntimeException e) { return JSONObject.of("ok",false,"message",String.valueOf(e.getMessage())); }
+    });
+    assertEquals(result.toString(),List.of("second","first",2,"context.newPage takes no arguments; call goto(url) on the returned page"),result.getJSONArray("result"));
+    assertEquals(List.of("second https://example.org"),calls);
   }
 
   @Test public void promiseMethodsWorkOnCallsThatReturnOrThrowAtOnce() {

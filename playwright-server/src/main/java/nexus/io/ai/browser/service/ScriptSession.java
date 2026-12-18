@@ -115,6 +115,7 @@ final class ScriptSession {
         BrowserInstance instance = browser.getInstance(id);
         if (instance == null) { throw new IllegalStateException("No page for this task; start or attach first"); }
         if (method.equals("page.close") && instance.externalBrowser!=null) { throw new IllegalArgumentException("Cannot close an externally owned page; detach the task instead"); }
+        if (method.equals("context.newPage") && instance.externalBrowser!=null) { throw new IllegalArgumentException("Cannot open a page in an externally owned browser"); }
         CommandControl.dispatch();
         bind(instance);
         target=playwright.receiver(method.split("\\.",2)[0],args.getIntValue("id"));
@@ -165,7 +166,7 @@ final class ScriptSession {
     if (binding==instance) { return; }
     if (binding!=null) { throw new IllegalStateException("Task was replaced; start a new script for the new browser"); }
     binding=instance;
-    playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,id,this::remainingMs);
+    playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,()->browser.openPage(instance),id,this::remainingMs);
     CommandControl owner=CommandControl.current();
     events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages,()->CommandControl.current()==owner);
   }
