@@ -685,6 +685,26 @@ public class PlaywrightService {
     return choice == BrowserChoice.AUTO || choice == BrowserChoice.CHROME ? current.selectedProfile : null;
   }
 
+  /** The commands that open a second browser without touching the running one. */
+  static String separateBrowserHint() {
+    int port = freePort(nexus.io.ai.browser.handler.PlaywrightHealthHandler.serverPort());
+    return "For a separate browser, run `dsb server start --port " + port + "` and add `--base-url http://localhost:" + port
+        + "` to every dsb command, start included.";
+  }
+
+  private static int freePort(int own) {
+    int first = own > 0 ? own : 10049;
+    for (int port = first + 1; port <= Math.min(first + 50, 65535); port++) {
+      try (java.net.ServerSocket probe = new java.net.ServerSocket()) {
+        probe.bind(new java.net.InetSocketAddress(port));
+        return port;
+      } catch (java.io.IOException taken) {
+        // Try the next one.
+      }
+    }
+    return first + 1;
+  }
+
   /** Reuses the running throwaway browser, or prepares a new private directory for one. */
   private static BrowserProfile ephemeralProfile(boolean headless) {
     SharedBrowser current = sharedBrowser;
@@ -692,7 +712,7 @@ public class PlaywrightService {
       if (current.ephemeralDir == null) {
         throw new CommandRefusedException(ActionError.BROWSER_CONFIG_CONFLICT,
             "A non-ephemeral browser is already retained (" + current.describe() + ")",
-            "Close it with closeBrowser=true once no task uses it, or use another service port.");
+            separateBrowserHint());
       }
       return current.selectedProfile;
     }
@@ -1310,7 +1330,7 @@ public class PlaywrightService {
           : "";
       throw new CommandRefusedException(ActionError.BROWSER_CONFIG_CONFLICT,
           "Browser configuration differs from the retained browser (" + current.describe() + ")",
-          reuse + "use another --port for a separate browser; or, once no task uses it, close it with closeBrowser=true.");
+          reuse + separateBrowserHint());
     }
     synchronized (PlaywrightService.class) {
       if (sharedBrowser == null) {
@@ -2853,6 +2873,22 @@ public class PlaywrightService {
             + "需要读网络数据时把它改成 lazy 或 on，然后重新 start 一个任务。");
   }
 
+  /** Requests keep finishing while a body is read, so one queue serves them all instead of one nested read each. */
+  static void captureFinished(BrowserInstance inst, BrowserInstance.RecordedResponse recorded) {
+    inst.captures.add(recorded);
+    if (inst.capturing) {
+      return;
+    }
+    inst.capturing = true;
+    try {
+      for (BrowserInstance.RecordedResponse next; (next = inst.captures.poll()) != null;) {
+        ResponseBodyCache.capture(next);
+      }
+    } finally {
+      inst.capturing = false;
+    }
+  }
+
   private void attachRequestRecorder(BrowserInstance inst, Page page) {
     inst.recorderAttachedAt = System.currentTimeMillis();
     inst.recorderAttached = true;
@@ -2874,7 +2910,7 @@ public class PlaywrightService {
     listen(inst, page, page::onRequestFinished, page::offRequestFinished, request -> safely("onRequestFinished", () -> {
       for (BrowserInstance.RecordedResponse recorded : snapshotResponses(inst)) {
         if (recorded.response.request() == request) {
-          ResponseBodyCache.capture(recorded);
+          captureFinished(inst, recorded);
           break;
         }
       }

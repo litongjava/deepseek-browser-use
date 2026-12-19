@@ -11,6 +11,8 @@ if (await button.isVisible()) await button.click();
 return await page.locator('#counter').innerText();
 ```
 
+A page call without a time limit of its own, such as `page.title()` or `page.evaluate()`, is stopped after `browser.command.timeoutMs` (90 seconds by default, 0 = off), and the script gets an error saying that the effect is unknown. `waitFor*` calls and calls with an explicit `timeout` keep their own limit. `--timeout` still bounds the whole script.
+
 **Engine:** [QuickJS4J](https://github.com/roastedroot/quickjs4j/tree/0.1.1), with string-in/string-out callbacks. Startup prepares one unused engine and compiles the bindings and registry catalog. A script takes the spare, starts preparation of its replacement, and closes its own engine on exit. No guest globals, callbacks or browser handles are recycled. `--verbose` reports engine preparation, time waiting for the spare, and guest time including its browser steps; preparation can overlap another request.
 
 | Guest object | Intended surface |

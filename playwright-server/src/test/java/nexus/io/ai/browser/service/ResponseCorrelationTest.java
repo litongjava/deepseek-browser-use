@@ -60,6 +60,29 @@ public class ResponseCorrelationTest {
     assertEquals(1, reads.get());
   }
 
+  @Test public void requestsFinishingDuringABodyReadAreQueuedNotNested() {
+    BrowserInstance inst = new BrowserInstance(1, null, null, null, null);
+    AtomicInteger made = new AtomicInteger();
+    AtomicInteger depth = new AtomicInteger();
+    java.util.List<BrowserInstance.RecordedResponse> all = new java.util.ArrayList<>();
+    AtomicReference<Runnable> finishNext = new AtomicReference<>();
+    finishNext.set(() -> {
+      BrowserInstance.RecordedResponse recorded = new BrowserInstance.RecordedResponse(response(request(), () -> {
+        assertEquals("A body read must never start inside another one", 1, depth.incrementAndGet());
+        if (made.get() < 20000) { finishNext.get().run(); }
+        depth.decrementAndGet();
+        return "ok";
+      }), 0, Kv.by("resourceType", "fetch"));
+      made.incrementAndGet();
+      all.add(recorded);
+      PlaywrightService.captureFinished(inst, recorded);
+    });
+    finishNext.get().run();
+    assertEquals(20000, all.size());
+    assertTrue(all.stream().allMatch(r -> "ok".equals(r.body)));
+    assertFalse(inst.capturing);
+  }
+
   @Test public void cacheFailureIsReportedWithoutEscapingCallback() {
     BrowserInstance.RecordedResponse recorded = new BrowserInstance.RecordedResponse(response(request(), () -> {
       throw new PlaywrightException("body unavailable");

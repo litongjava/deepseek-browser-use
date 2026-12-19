@@ -186,6 +186,11 @@ public class BrowserInstance {
    */
   public volatile boolean recorderAttached;
 
+  /** Finished responses whose body is still to be read, see {@code PlaywrightService.captureFinished} */
+  final java.util.Queue<RecordedResponse> captures = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+  volatile boolean capturing;
+
   /**
    * 这个任务的网络记录模式覆盖({@code start} 的 {@code networkRecording} 参数):{@code on} / {@code off}
    *

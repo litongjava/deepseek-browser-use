@@ -110,6 +110,13 @@ public final class PlaywrightCall {
     return pack(result);
   }
 
+  /** True for a call that has no time limit of its own: it neither waits by design nor was given a timeout. */
+  public boolean unbounded(String method,JSONObject params) {
+    String name=method.substring(method.indexOf('.')+1);
+    return !name.startsWith("waitFor") && explicitDefaults.isEmpty() && params.getJSONArray("args").stream()
+        .noneMatch(arg -> arg instanceof JSONObject options && options.containsKey("timeout"));
+  }
+
   private JSONArray actionOptions(Object receiver,String name,JSONArray args) {
     boolean selector=receiver instanceof Page || receiver instanceof Frame;
     if (!selector && !(receiver instanceof Locator || receiver instanceof ElementHandle)) { return args; }

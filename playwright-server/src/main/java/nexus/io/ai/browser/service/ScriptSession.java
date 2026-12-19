@@ -127,7 +127,10 @@ final class ScriptSession {
         } else if (List.of("page.on","page.once","page.off","page.route","page.unroute").contains(method)) {
           com.alibaba.fastjson2.JSONArray values=args.getJSONArray("args");
           events.change((com.microsoft.playwright.Page)target,method.substring(5),values.get(0),values.getString(1));
-        } else { reply.put("value", playwright.execute(method,args)); }
+        } else {
+          PlaywrightCall calls=playwright;
+          reply.put("value", StepLimit.run(calls.unbounded(method,args) ? PlaywrightService.commandTimeoutMs() : 0, method, () -> calls.execute(method,args)));
+        }
         CommandControl.actionCompleted();
       } else if ("network".equals(kind)) {
         BrowserInstance instance = browser.getInstance(id);
@@ -214,6 +217,10 @@ final class ScriptSession {
       boolean sensitive = args.getBooleanValue("sensitive") || method.startsWith("input_") || method.contains("cookie") || method.contains("credentials");
       reply.putAll(JSONObject.of("ok",false,"message",sensitive ? "[redacted]" : safe(result.getMsg()),
           "code",result.getData() instanceof Map<?,?> d && d.get("errorCode") != null ? d.get("errorCode") : "METHOD_FAILED"));
+      // A refused command says what to do instead. The script error carries only the message.
+      if (!sensitive && result.getData() instanceof Map<?,?> d && "not-started".equals(d.get("actionStatus")) && d.get("hint") instanceof String hint) {
+        reply.put("message",reply.getString("message")+". "+hint);
+      }
     }
   }
 }

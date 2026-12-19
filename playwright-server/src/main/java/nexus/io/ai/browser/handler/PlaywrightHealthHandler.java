@@ -64,7 +64,7 @@ public class PlaywrightHealthHandler {
   }
 
   /** 实际监听的端口:客户端启动时用 -Dserver.port 指定;取不到就是 0。 */
-  private static int serverPort() {
+  public static int serverPort() {
     String configured = System.getProperty("server.port");
     if (configured == null || configured.isEmpty()) {
       return 0;
