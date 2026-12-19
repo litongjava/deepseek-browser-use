@@ -12,7 +12,16 @@
 
 **不指定 profile 时沿用已打开的浏览器。** 服务里已有用命名 profile 打开的 Chrome，而新任务没有指定 profile 和其他浏览器时，直接在这个 Chrome 里开页签，并用它的登录状态；返回的 `data.browser` 写明实际 profile。临时 profile 不共用。需要不带登录状态的浏览器时，用 `--ephemeral` 并换 `--port`。
 
-**有头和无头可以同时运行。** 显示方式在浏览器启动时固定，所以同一个 Chrome 不能中途切换。服务里已有浏览器、而新任务要的显示方式不同（例如已有无头浏览器，新任务要 `--display :1`）时，服务会在同一端口另起一个 Chrome 给它，按显示方式区分：之后同样显示方式的任务都加入这个 Chrome。条件是两边都用本机 Chrome，且没有指定 `--profile`、`--user-data-dir`、`--ephemeral` 或 `--fake-media`；不满足时仍返回 `BROWSER_CONFIG_CONFLICT`，按 `hint` 处理。
+**有头和无头可以同时运行。** 显示方式在浏览器启动时固定，所以同一个 Chrome 不能中途切换。服务里已有浏览器、而新任务要的显示方式不同（例如已有无头浏览器，新任务要 `--display :1`）时，服务会在同一端口另起一个 Chrome 给它，按显示方式区分：之后同样显示方式的任务都加入这个 Chrome。条件是两边都用本机 Chrome，且没有指定 `--ephemeral` 或 `--fake-media`；不满足时仍返回 `BROWSER_CONFIG_CONFLICT`，按 `hint` 处理。
+
+**不同 profile 也可以同时运行。** 任务指定了另一份 profile 时，服务在同一端口为它另起一个 Chrome，已有浏览器和其他任务不受影响。当前任务要换 profile，先结束自己再启动：
+
+```javascript
+await browserUse.close({});
+await browserUse.start({profile: "work"});
+```
+
+不需要关闭原来的浏览器，也不需要停服务或换端口。同一份 profile 只能由一个 Chrome 打开，所以它已经打开时，`headless` 和 `display` 要与现有窗口一致，否则返回 `BROWSER_CONFIG_CONFLICT`。
 
 测语音/视频通话用 `--fake-media`（假麦克风/摄像头，仅 Chromium 系）；它与显示模式一样在浏览器启动时固定。
 
@@ -41,8 +50,8 @@ dsb --port 10050 server stop
 dsb --port 10050 server wipe-profile --yes
 ```
 
-- `display` 和 `headless` 一样在启动时固定。`browserUse.listTasks()` 的 `data.browser` 是主浏览器，`data.sideBrowsers` 列出按显示方式另起的浏览器，每个任务的 `headless`、`display` 也在任务行里。
-- 另起的浏览器用主 profile 旁边的单独目录，例如 `profile-display-1`，登录状态不和主 profile 共享，需要登录的站点在里面登录一次后会保留。`server wipe-profile` 会一并删除这些目录。
+- `display` 和 `headless` 一样在启动时固定。`browserUse.listTasks()` 的 `data.browser` 是主浏览器，`data.sideBrowsers` 列出按显示方式或 profile 另起的浏览器，每个任务的 `headless`、`display` 也在任务行里。
+- 按显示方式另起的浏览器用主 profile 旁边的单独目录，例如 `profile-display-1`，登录状态不和主 profile 共享，需要登录的站点在里面登录一次后会保留。`server wipe-profile` 会一并删除这些目录。
 - 这个浏览器上的最后一个任务关闭后，浏览器和页面照样保留；`close --close-browser` 只关闭这个任务所在的浏览器，不影响另一个浏览器上的任务。
 - 强杀服务（`server stop --keep-browser` 或 `kill -9`）来不及删除临时 profile，它会留在系统临时目录的 `dsb-ephemeral-*` 下，需要手动清理。
 - `--ephemeral` 只支持 Chrome，不能与 `--profile`、`--user-data-dir` 同用。
@@ -56,7 +65,7 @@ dsb --port 10050 server wipe-profile --yes
 - 复制前关闭使用源目录的 Chrome。拒绝已存在目标、活跃源、符号链接及路径重叠；排除缓存和临时 LOCK 文件。`copiedFiles` / `copiedBytes` 在当前 JSON 配置下为十进制字符串。
 - 克隆使用 `browser.command.hardTimeoutMs` 硬期限；`--timeout` 只改变客户端等待。超时后先检查目标和回执，不要自动重发。
 - 显式选择目前只支持 Chrome。旧服务不声明 `list_profiles` 时 CLI 拒绝发送显式 start，未知名称不创建、不回退。
-- 相同 profile 可复用浏览器，不同 profile 不能在已有任务运行时切换。只关闭自己的任务，不用 shutdown 清除其他人的任务。
+- 相同 profile 复用同一个浏览器，不同 profile 各用一个。只关闭自己的任务，不用 shutdown 清除其他人的任务。
 - 用启动回执中的 `profile` / `userDataDir` / `profileDirectory` 与 `chrome://version` 的 Profile Path 交叉核验实际身份。`userProfile=false` 或 `profileSeenBefore=true` 均不能证明网站是否登录。复制后的凭据可能不可用，登录验证交给用户。
 
 ## 用哪个浏览器：`start` 时选（`browser` 参数）
@@ -83,7 +92,7 @@ dsb --port 10050 server wipe-profile --yes
 
 **注意三件事**：
 
-- **每个服务一个浏览器**：兼容配置直接复用；切换类型、显示模式或 profile 前，先结束任务并显式 `dsb --id <id> close --close-browser`。仅结束任务不会关闭浏览器。
+- **每个服务一种浏览器**：兼容配置直接复用；不同的 profile 或显示方式各用一个 Chrome。切换浏览器类型前，先结束任务并显式 `dsb --id <id> close --close-browser`。仅结束任务不会关闭浏览器。
 - **换浏览器等于换一套登录态**：`chrome`／`chromium` 共用 `browser.profileDir` 那一份；`edge` 用它自己那份（`~/.config/browseruse/profiles/edge`）；`firefox` 的 profile 格式与 Chromium 系不通用。所以换过去之后，需要登录的站点要重新登一次（登录态会留在那份 profile 里，后续任务不用再登）。
 - **`edge` 走的是「自己拉进程 + CDP」这条路**（`data.browser.mode` 是 `cdp`，和用用户自己的 Chrome profile 一样）：这样才能带着沙箱跑（实测 Edge 配上沙箱时，Playwright 的管道启动会让它启动即退出）。随之而来的差别有两条：`set_credentials` 在这条路上不可用；页面触发的下载落到浏览器自己的下载目录（不是 `~/Downloads/broswer`，`pdf` 命令不受影响，它自己算路径）。
 - **`edge` 这条路用的是浏览器自己的 UA**（含 `Edg/`）。内置 Chromium 会伪装成 Chrome 的 UA，本机 Chrome 与 Edge 都用各自的 UA —— 所以 UA 里出现 `Edg/` 才说明这次真的用上了 Edge。

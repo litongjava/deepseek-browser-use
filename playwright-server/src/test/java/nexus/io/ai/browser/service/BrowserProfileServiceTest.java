@@ -122,7 +122,7 @@ public class BrowserProfileServiceTest {
     }
   }
 
-  @Test public void activeTasksRejectProfileSwitchBeforeBrowserLaunch() throws Exception {
+  @Test public void anOpenProfileIsNotOpenedAgainInAnotherWay() throws Exception {
     cloneNamed("one");
     cloneNamed("two");
     BrowserProfile one = service.resolve(new ProfileSelection("one", null, null));
@@ -141,8 +141,8 @@ public class BrowserProfileServiceTest {
     current.set(null, shared);
     instances.put(123L, new BrowserInstance(123L, null, null, Path.of(one.userDataDir()), null));
     try {
-      new PlaywrightService().start(124L, false, "chrome", null, new ProfileSelection("two", null, null));
-      fail("Switch while active must fail");
+      new PlaywrightService().start(124L, true, "chrome", null, new ProfileSelection("one", null, null));
+      fail("One Chrome owns a user data directory");
     } catch (IllegalStateException expected) {
       assertTrue(expected.getMessage().contains("profile"));
     } finally {

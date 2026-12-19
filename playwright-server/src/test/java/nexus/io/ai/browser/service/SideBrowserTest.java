@@ -94,6 +94,56 @@ public class SideBrowserTest {
   }
 
   @Test
+  public void anotherProfileOpensBesideTheRunningBrowser() throws Exception {
+    assumeTrue("needs the local Chrome", ChromeBrowser.executablePath() != null);
+    Path named = Files.createTempDirectory("browser-use-named");
+    Files.createDirectories(named.resolve("work").resolve("Default"));
+    System.setProperty("browser.profiles.dir", named.toString());
+    try {
+      long main = service.start(911L, true);
+      JSONObject work = new JSONObject();
+      work.put("profile", "work");
+      work.put("headless", true);
+      // A task changes its profile by closing itself; the other task and its browser stay.
+      assertTrue(service.start(912L, true) == 912L);
+      assertTrue(service.close(912L, false).isOk());
+      RespBodyVo started = actions.execute(912L, "start", work);
+      assertTrue(started.getMsg(), started.isOk());
+      assertEquals("work", service.browserInfo(912L).get("profile"));
+      assertNotSame(service.browserInfo(main).get("profileDir"), service.browserInfo(912L).get("profileDir"));
+
+      RespBodyVo joined = actions.execute(913L, "start", work);
+      assertTrue(joined.getMsg(), joined.isOk());
+      assertEquals(1, PlaywrightService.SIDE_BROWSERS.size());
+
+      // One Chrome owns a user data directory, so it cannot be shown in a second way.
+      JSONObject shown = new JSONObject();
+      shown.put("profile", "work");
+      shown.put("headless", false);
+      RespBodyVo refused = actions.execute(914L, "start", shown);
+      assertFalse(refused.isOk());
+      assertTrue(refused.getMsg(), refused.getMsg().contains("already open"));
+
+      assertFalse(service.close(912L, true).isOk());
+      assertTrue(service.close(913L, false).isOk());
+      assertTrue(service.close(912L, true).isOk());
+      assertTrue(PlaywrightService.SIDE_BROWSERS.isEmpty());
+      JSONObject script = new JSONObject();
+      script.put("body", "document.readyState");
+      RespBodyVo still = actions.execute(main, "execute_js", script);
+      assertTrue(still.getMsg(), still.isOk());
+      assertTrue(service.close(main, true).isOk());
+    } finally {
+      System.clearProperty("browser.profiles.dir");
+      try (java.util.stream.Stream<Path> paths = Files.walk(named)) {
+        for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+          Files.deleteIfExists(path);
+        }
+      }
+    }
+  }
+
+  @Test
   public void headedTaskOnADisplayRunsBesideAHeadlessOne() {
     assumeTrue("needs the X display " + DISPLAY, Files.exists(Path.of("/tmp/.X11-unix/X1")));
     assumeTrue("needs the local Chrome", ChromeBrowser.executablePath() != null);

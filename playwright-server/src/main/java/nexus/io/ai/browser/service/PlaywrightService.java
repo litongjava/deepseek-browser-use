@@ -901,17 +901,57 @@ public class PlaywrightService {
     return managed.resolveSibling(managed.getFileName() + "-" + suffix);
   }
 
+  /** Whether two selections name the same profile. */
+  static boolean sameProfile(BrowserProfile one, BrowserProfile other) {
+    return one != null && other != null && sameUserData(one, Path.of(other.userDataDir()))
+        && one.profileDirectory().equals(other.profileDirectory());
+  }
+
+  private static boolean sameUserData(BrowserProfile profile, Path dir) {
+    return Path.of(profile.userDataDir()).toAbsolutePath().normalize().equals(dir.toAbsolutePath().normalize());
+  }
+
   /**
-   * The browser for a start that differs from the retained one only in headless mode or display.
+   * The browser for a start that names a profile other than the one of the retained browser.
+   *
+   * <p>One Chrome runs per user data directory, so a profile that is already open is shared when it is
+   * shown the same way and refused otherwise. Returns null when the main browser is the one to use.
+   */
+  private static SharedBrowser profileBrowser(boolean headless, String display, BrowserProfile profile, Boolean fakeMedia,
+      SharedBrowser current) {
+    for (SharedBrowser side : SIDE_BROWSERS.values()) {
+      if (!sameUserData(profile, side.profileDir)) {
+        continue;
+      }
+      if (sameProfile(profile, side.selectedProfile) && side.headless == headless && !Boolean.TRUE.equals(fakeMedia)
+          && (display == null || display.equals(side.display))) {
+        checkAccessibility(side);
+        return side;
+      }
+      throw new CommandRefusedException(ActionError.BROWSER_CONFIG_CONFLICT,
+          "This profile is already open in another configuration (" + side.describe() + ")",
+          "Omit headless, display and fakeMedia to share it, or close that browser once its tasks are done.");
+    }
+    if (current == null || Boolean.TRUE.equals(fakeMedia) || sameUserData(profile, current.profileDir)) {
+      return null;
+    }
+    return launchSide("profile:" + profile.userDataDir(), headless, display, profile, current);
+  }
+
+  /**
+   * The browser for a start that differs from the retained one in profile, headless mode or display.
    *
    * <p>Returns null when the request fits the retained browser, or differs in something a side
-   * browser cannot provide (browser type, a selected or ephemeral profile, media flags); the normal
-   * path then reuses the retained browser or explains the conflict. Side browsers always run the
-   * local Chrome over CDP with their own managed profile, so logins made in the main profile are
-   * not visible there.
+   * browser cannot provide (browser type, an ephemeral profile, media flags); the normal path then
+   * reuses the retained browser or explains the conflict. Side browsers always run the local Chrome
+   * over CDP. One that differs only in how it is shown has its own managed profile, so logins made
+   * in the main profile are not visible there.
    */
   private static SharedBrowser sideBrowser(boolean headless, String display, BrowserChoice requested,
       BrowserProfile profile, Boolean fakeMedia, SharedBrowser current, java.util.Set<String> existedBefore) {
+    if (profile != null && !EPHEMERAL_SOURCE.equals(profile.source())) {
+      return profileBrowser(headless, display, profile, fakeMedia, current);
+    }
     if (profile != null || Boolean.TRUE.equals(fakeMedia) || BrowserChoice.resolve(requested) != BrowserChoice.CHROME) {
       return null;
     }
@@ -925,23 +965,28 @@ public class PlaywrightService {
         || current.resolvedType != BrowserChoice.CHROME || key.equals(browserKey(current.headless, current.display))) {
       return null;
     }
+    Path dir = sideProfileDir(key).toAbsolutePath().normalize();
+    if (Files.exists(dir)) {
+      existedBefore.add(dir.toString());
+    }
+    try {
+      Files.createDirectories(dir.resolve("Default"));
+    } catch (java.io.IOException e) {
+      throw new IllegalStateException("Could not create the profile for " + key + ": " + e.getMessage());
+    }
+    return launchSide(key, headless, display, new BrowserProfile(null, dir.toString(), "Default", "side", true, null, key),
+        current);
+  }
+
+  private static SharedBrowser launchSide(String key, boolean headless, String display, BrowserProfile selection,
+      SharedBrowser current) {
     synchronized (PlaywrightService.class) {
-      existing = SIDE_BROWSERS.get(key);
+      SharedBrowser existing = SIDE_BROWSERS.get(key);
       if (existing != null) {
         checkAccessibility(existing);
         return existing;
       }
       requireUsableDisplay(headless, display);
-      Path dir = sideProfileDir(key).toAbsolutePath().normalize();
-      if (Files.exists(dir)) {
-        existedBefore.add(dir.toString());
-      }
-      try {
-        Files.createDirectories(dir.resolve("Default"));
-      } catch (java.io.IOException e) {
-        throw new IllegalStateException("Could not create the profile for " + key + ": " + e.getMessage());
-      }
-      BrowserProfile selection = new BrowserProfile(null, dir.toString(), "Default", "side", true, null, key);
       pendingFakeMedia.set(false);
       pendingDisplay.set(display);
       SharedBrowser launched;
@@ -953,7 +998,7 @@ public class PlaywrightService {
       }
       launched.display = headless ? null : (display != null ? display : System.getenv("DISPLAY"));
       SIDE_BROWSERS.put(key, launched);
-      log.info("Side browser {} started beside {} (profile {})", key, current.describe(), dir);
+      log.info("Side browser {} started beside {} (profile {})", key, current.describe(), selection.userDataDir());
       return launched;
     }
   }
