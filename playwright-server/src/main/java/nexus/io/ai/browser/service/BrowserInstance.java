@@ -26,7 +26,7 @@ public class BrowserInstance {
   /** 任务 ID:一个任务一个实例,截图与结构化文本都落在 data/&lt;id&gt;/ 下 */
   public final long id;
   public BrowserContext context;
-  public Page page;
+  public volatile Page page;
   // External CDP connection on the shared driver; closing it detaches without closing the external host.
   public Browser externalBrowser;
   public Kv externalIdentity;
@@ -59,7 +59,23 @@ public class BrowserInstance {
    * 隔离靠的就是这个集合:每个任务只看得到自己的页签,{@code get_tabs} / {@code switch_tab} 的
    * 索引也只在这个集合里数。页签被关掉后由 {@code page.onClose} 回调移除。
    */
-  public final Set<Page> pages = ConcurrentHashMap.newKeySet();
+  private final ConcurrentHashMap<Page, PageSnapshot> snapshots = new ConcurrentHashMap<>();
+  public final Set<Page> pages = snapshots.keySet(PageSnapshot.UNKNOWN);
+
+  // The key set owns the snapshots: close, clear and retainAll evict both together.
+  record PageSnapshot(String url, String title) {
+    static final PageSnapshot UNKNOWN = new PageSnapshot("", "");
+  }
+
+  PageSnapshot currentSnapshot() {
+    Page current = page;
+    return current == null ? PageSnapshot.UNKNOWN : snapshots.getOrDefault(current, PageSnapshot.UNKNOWN);
+  }
+
+  void observePage(Page observed, String url, String title) {
+    // A navigation or title read can finish after the tab has been released.
+    snapshots.replace(observed, new PageSnapshot(url, title));
+  }
 
   /** Remove task-owned listeners when pages are handed back to the user. */
   public final Map<Page, List<Runnable>> listenerCleanup = new ConcurrentHashMap<>();

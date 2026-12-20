@@ -2041,19 +2041,18 @@ public class PlaywrightService {
     return RespBodyVo.ok(data);
   }
 
-  private static Kv taskInfo(BrowserInstance inst) {
+  static Kv taskInfo(BrowserInstance inst) {
+    // Health queries run outside the command lock. Never drive the shared
+    // Playwright connection here, even for a seemingly harmless page.title().
+    BrowserInstance.PageSnapshot snapshot = inst.currentSnapshot();
     Kv info = Kv.by("id", inst.id)
         .set("profileDir", inst.profileDir == null ? null : inst.profileDir.toAbsolutePath().toString())
-        .set("tabCount", pagesOf(inst).size()).set("captureSeq", inst.captureSeq.get())
+        .set("tabCount", inst.pages.size()).set("captureSeq", inst.captureSeq.get())
+        .set("url", snapshot.url()).set("title", snapshot.title()).set("pageSnapshot", true)
         .set("inflight", inst.inflight.get()).set("recorderAttachedAt", inst.recorderAttachedAt);
     SharedBrowser owner = inst.externalBrowser == null ? browserOf(inst) : null;
     if (owner != null) {
       info.set("headless", owner.headless).set("display", owner.display);
-    }
-    try {
-      info.set("url", inst.page.url()).set("title", safeTitle(inst.page));
-    } catch (PlaywrightException e) {
-      info.set("pageError", briefMessage(e.getMessage()));
     }
     return info;
   }
@@ -2767,6 +2766,13 @@ public class PlaywrightService {
 
   /** 弹窗、控制台日志、页面错误、弹窗页签:每个页签都要挂一次 */
   private void attachListeners(BrowserInstance inst, Page page) {
+    inst.observePage(page, safeUrl(page), "");
+    listen(inst, page, page::onFrameNavigated, page::offFrameNavigated, frame -> {
+      if (frame.parentFrame() == null) {
+        // Invalidate the previous document's title, including on same-URL reloads.
+        inst.observePage(page, frame.url(), "");
+      }
+    });
     listen(inst, page, page::onDialog, page::offDialog, dialog -> {
       Kv info = Kv.by("type", dialog.type()).set("message", dialog.message()).set("defaultValue", dialog.defaultValue())
           .set("seq", inst.dialogSeq.incrementAndGet()).set("timestamp", System.currentTimeMillis());
@@ -3883,7 +3889,9 @@ public class PlaywrightService {
     List<TabInfo> infos = new ArrayList<>(pages.size());
     for (int i = 0; i < pages.size(); i++) {
       Page page = pages.get(i);
-      infos.add(new TabInfo(i, safeTitle(page), safeUrl(page), page == inst.page));
+      TabInfo tab = new TabInfo(i, safeTitle(page), safeUrl(page), page == inst.page);
+      inst.observePage(page, tab.url(), tab.title());
+      infos.add(tab);
     }
     return infos;
   }
@@ -8392,7 +8400,10 @@ public class PlaywrightService {
 
   public RespBodyVo getTitle(Long browserId) {
     return withInstance(browserId, inst -> {
-      return RespBodyVo.ok(Kv.by("title", safeTitle(inst.page)));
+      Page page = inst.page;
+      String title = safeTitle(page);
+      inst.observePage(page, safeUrl(page), title);
+      return RespBodyVo.ok(Kv.by("title", title));
     });
   }
 
