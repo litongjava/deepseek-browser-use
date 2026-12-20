@@ -2236,7 +2236,7 @@ public class PlaywrightService {
 
     // 下载
     opts.setAcceptDownloads(true);
-    opts.setDownloadsPath(Paths.get(userHome(), "Downloads", "broswer"));
+    opts.setDownloadsPath(downloadsDir());
 
     // 视窗 & 设备仿真(设置哪些项由视口策略决定,见 applyViewport)
     applyViewport(opts, viewport);
@@ -2289,7 +2289,7 @@ public class PlaywrightService {
     }
 
     opts.setAcceptDownloads(true);
-    opts.setDownloadsPath(Paths.get(userHome(), "Downloads", "broswer"));
+    opts.setDownloadsPath(downloadsDir());
 
     // 视口策略与 Chromium 一致(见 applyViewport)。这边**不额外给窗口尺寸参数**:
     // Playwright 给 Firefox 传的是 -width/-height,自己再补一组会多出一份互相冲突的参数,而这份 Firefox
@@ -4780,7 +4780,7 @@ public class PlaywrightService {
    */
   /** No task means nothing ran, so callers must not be told to observe a page for side effects. */
   private static RespBodyVo taskNotFound(String message) {
-    RespBodyVo failure = RespBodyVo.fail(message);
+    RespBodyVo failure = RespBodyVo.fail("[" + ActionError.TASK_NOT_FOUND + "] " + message);
     failure.setData(Kv.by("errorCode", ActionError.TASK_NOT_FOUND).set("retryable", false)
         .set("actionExecuted", false).set("actionStatus", "not-started"));
     return failure;

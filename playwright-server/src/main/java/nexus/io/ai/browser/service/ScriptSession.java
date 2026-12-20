@@ -44,6 +44,12 @@ final class ScriptSession {
     deadlineNanos = System.nanoTime() + timeoutMs * 1_000_000L;
   }
 
+  /** A script often prints only error.message, so the code has to be part of it. */
+  static String coded(Object code, String message) {
+    if (code == null || (message != null && message.contains(code.toString()))) { return message; }
+    return "[" + code + "] " + message;
+  }
+
   RespBodyVo execute() {
     JSONObject result;
     try { result = exchange.run(ScriptSchema.input(params).fluentPut("timeoutMs",remainingMs()), this::step); }
@@ -214,9 +220,10 @@ final class ScriptSession {
     nexus.io.ai.browser.handler.CommandTraceLog.record(envelope,evidence,start);
     if (result.isOk()) { reply.put("value",JSONObject.of("ok",true,"code",result.getCode(),"data",result.getData())); }
     else {
+      Object errorCode = result.getData() instanceof Map<?,?> d ? d.get("errorCode") : null;
       boolean sensitive = args.getBooleanValue("sensitive") || method.startsWith("input_") || method.contains("cookie") || method.contains("credentials");
-      reply.putAll(JSONObject.of("ok",false,"message",sensitive ? "[redacted]" : safe(result.getMsg()),
-          "code",result.getData() instanceof Map<?,?> d && d.get("errorCode") != null ? d.get("errorCode") : "METHOD_FAILED"));
+      reply.putAll(JSONObject.of("ok",false,"message",sensitive ? "[redacted]" : coded(errorCode,safe(result.getMsg())),
+          "code",errorCode != null ? errorCode : "METHOD_FAILED"));
       // A refused command says what to do instead. The script error carries only the message.
       if (!sensitive && result.getData() instanceof Map<?,?> d && "not-started".equals(d.get("actionStatus")) && d.get("hint") instanceof String hint) {
         reply.put("message",reply.getString("message")+". "+hint);

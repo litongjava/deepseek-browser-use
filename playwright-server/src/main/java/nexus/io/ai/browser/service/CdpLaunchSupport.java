@@ -1,11 +1,11 @@
 package nexus.io.ai.browser.service;
 
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
 import com.alibaba.fastjson2.JSONObject;
+import com.google.gson.JsonObject;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.PlaywrightException;
 
@@ -41,9 +41,6 @@ final class CdpLaunchSupport {
 
   /** 单条 CDP 命令的回执超时(毫秒) */
   private static final long COMMAND_TIMEOUT_MS = 15_000;
-
-  /** 与 {@code PlaywrightService.downloadsDir()} 保持一致:两条路的下载落点必须是同一个 */
-  private static final String DOWNLOADS_SUBDIR = "broswer";
 
   /** Playwright maps these web permission names when granting on the live browser context. */
   private static final List<String> PERMISSIONS = List.of("clipboard-read", "clipboard-write", "notifications");
@@ -85,7 +82,7 @@ final class CdpLaunchSupport {
       log.info("CDP 已连上:browser={}, product={}, protocolVersion={}, profile={}", type.id(), product,
           protocolVersion, profileDir);
 
-      applyDownloadBehavior(browser, notes);
+      applyDownloadBehavior(context, notes);
       applyPermissions(context, notes);
 
       return new Facts(product, protocolVersion, notes);
@@ -109,12 +106,17 @@ final class CdpLaunchSupport {
    * 而调用方还在 {@code ~/Downloads/broswer} 里数文件({@code countDownloadFiles})—— 于是「点了下载
    * 却什么都没发生」。
    */
-  private static void applyDownloadBehavior(CdpBrowser browser, List<String> notes) {
-    Path downloads = Paths.get(System.getProperty("user.home", "."), "Downloads", DOWNLOADS_SUBDIR);
+  private static void applyDownloadBehavior(BrowserContext context, List<String> notes) {
+    Path downloads = PlaywrightService.downloadsDir().toAbsolutePath();
+    JsonObject params = new JsonObject();
+    params.addProperty("behavior", "allow");
+    params.addProperty("downloadPath", downloads.toString());
     try {
-      browser.setDownloadBehavior(downloads);
+      // Chrome restores its own directory when the session that set this one ends, so
+      // use a session that lives as long as the browser connection and never detach it.
+      context.browser().newBrowserCDPSession().send("Browser.setDownloadBehavior", params);
       notes.add("下载目录:" + downloads + "(Browser.setDownloadBehavior)");
-    } catch (CdpException e) {
+    } catch (PlaywrightException e) {
       notes.add("下载目录设置失败(下载会落到浏览器自己的目录):" + e.getMessage());
       log.warn("用 CDP 设置下载目录失败(不影响 start):{}", e.getMessage());
     }

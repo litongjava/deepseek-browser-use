@@ -14,6 +14,12 @@ public class ServerScriptDispatchTest {
     return JSONObject.parseObject(com.alibaba.fastjson2.JSON.toJSONString(response));
   }
 
+  @Test public void aFailureMessageCarriesItsCodeOnce() {
+    assertEquals("[TASK_NOT_FOUND] no task", ScriptSession.coded("TASK_NOT_FOUND", "no task"));
+    assertEquals("[TASK_NOT_FOUND] no task", ScriptSession.coded("TASK_NOT_FOUND", "[TASK_NOT_FOUND] no task"));
+    assertEquals("no task", ScriptSession.coded(null, "no task"));
+  }
+
   @Test public void namedCallsReuseControllerAndFailWithStep() {
     JSONObject r = run(817223L,"await browserUse.listMethods(); await browserUse.goToUrl({})",new JSONObject());
     assertFalse(r.toString(), r.getBooleanValue("ok"));

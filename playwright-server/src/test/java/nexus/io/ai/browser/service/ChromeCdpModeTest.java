@@ -79,6 +79,8 @@ public class ChromeCdpModeTest {
       assertTrue(title.getMsg(), title.isOk());
       assertEquals("cdp mode", ((Kv) title.getData()).getStr("title"));
 
+      downloadsLandInTheReportedDirectory(id);
+
       // 新页签、cookie 这些常规动作在 CDP 模式下也要能用
       RespBodyVo opened = service.newTab(id, "about:blank");
       assertTrue(opened.getMsg(), opened.isOk());
@@ -98,6 +100,29 @@ public class ChromeCdpModeTest {
       return;
     } finally {
       service.close(id);
+    }
+  }
+
+  /** The start receipt and the download counter both name this directory, so files must arrive there. */
+  private void downloadsLandInTheReportedDirectory(long id) throws InterruptedException {
+    String name = "dsb-cdp-download-" + System.nanoTime() + ".txt";
+    Path expected = PlaywrightService.downloadsDir().resolve(name);
+    Path browserDefault = expected.getParent().resolveSibling(name);
+    try {
+      RespBodyVo clicked = service.executeJs(id, "return (() => { const a = document.createElement('a'); a.download = '" + name
+          + "'; a.href = URL.createObjectURL(new Blob(['ok'])); document.body.append(a); a.click(); return 1; })()");
+      assertTrue(clicked.getMsg(), clicked.isOk());
+      for (int i = 0; i < 50 && !Files.exists(expected) && !Files.exists(browserDefault); i++) {
+        Thread.sleep(100);
+      }
+      assertTrue("Downloaded to the browser's own directory: " + Files.exists(browserDefault), Files.exists(expected));
+    } finally {
+      try {
+        Files.deleteIfExists(expected);
+        Files.deleteIfExists(browserDefault);
+      } catch (IOException ignored) {
+        // A leftover two-byte file does not fail the test.
+      }
     }
   }
 
