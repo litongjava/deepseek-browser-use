@@ -6,7 +6,7 @@
 
 > 为什么不再一个任务一份 profile：用户数据目录天生是单例 —— 同一个目录同时只允许一个 Chrome 进程（第二个进程会把命令行交给已有实例然后自己退出），所以「共用一份 profile」和「一个任务一个浏览器」只能二选一。现在的取舍是：**共用浏览器与 profile，页签按任务隔离**。
 >
-> Chrome 136 起不允许在默认用户数据目录上开启远程调试。不要通过降级浏览器或修改策略尝试绕过。需要独立 profile 时，先用 `browserUse.cloneProfile` 离线复制，再用 `dsb start --profile <名称>` 选择副本。复制不保证登录态可用，必要时由用户重新登录。
+> Chrome 136 起不允许在默认用户数据目录上开启远程调试。不要通过降级浏览器或修改策略尝试绕过。只有用户明确要复制已有资料时，才用 `browserUse.cloneProfile` 离线复制已有 profile。复制不保证登录态可用。要新建一份空白 profile，见下文。
 
 默认 `dsb start` 显示窗口；`--headful` 保留兼容，`--headless` 显式无头，两个开关不能同用。协议 `headless` 默认 `false`，批量命令相同。
 
@@ -24,6 +24,34 @@ await browserUse.start({profile: "work"});
 不需要关闭原来的浏览器，也不需要停服务或换端口。同一份 profile 只能由一个 Chrome 打开，所以它已经打开时，`headless` 和 `display` 要与现有窗口一致，否则返回 `BROWSER_CONFIG_CONFLICT`。
 
 测语音/视频通话用 `--fake-media`（假麦克风/摄像头，仅 Chromium 系）；它与显示模式一样在浏览器启动时固定。
+
+## 新建空白的持久化命名 profile
+
+`dsb start --profile <名称>` 只选择已有 profile，`--ephemeral` 则在最后一个任务关闭时删除资料。要新建并保留一份空白 profile，当前版本可用 `cloneProfile` 复制一个**只含空 `Default` 子目录**的临时目录。不要复制用户的 Chrome 目录，也不要手动改托管目录、锁文件或密码存储标记。
+
+以下 Bash 示例在 **dsb 服务端所在机器**执行，假定 CLI 连接本机服务。把 `work` 换成目标名称（首字符为英文字母或数字，其余可再用 `-`、`_`，总长 1–64）。远程服务必须能访问源目录，不能传客户端本地路径。
+
+```bash
+(
+  set -eu
+  name=work
+  mkdir -p ./temp
+  src=$(mktemp -d "$(pwd -P)/temp/dsb-empty-XXXXXXXX")
+  mkdir "$src/Default"
+  trap 'rmdir "$src/Default" "$src"' EXIT
+  dsb -e '
+    const {name, sourceUserDataDir} = browserUse.args;
+    const result = await browserUse.cloneProfile({name, sourceUserDataDir, sourceProfileDirectory: "Default"});
+    if (!result.ok) throw new Error(result.msg || "cloneProfile failed");
+    const {profiles} = (await browserUse.listProfiles()).data;
+    const p = profiles.find(p => p.source === "managed" && p.name === name);
+    if (!p?.selectable || p.profileDirectory !== "Default") throw new Error(p?.reason || "Profile not selectable");
+    return p;
+  ' --arg "name=$name" --arg "sourceUserDataDir=$src" --raw
+)
+```
+
+服务端拒绝同名目标，不要删除或覆盖旧资料。超时或验证失败先用 `listProfiles()` 回查，不要直接重试。只要求创建时，确认返回的名称和 `selectable: true` 即可，不要切换当前任务或启动浏览器。之后可用 `dsb start --profile work` 选择它。
 
 ## 通过命令行列举、复制和选择 profile
 
