@@ -258,7 +258,7 @@ public final class ActionError {
     if (message.contains("strict mode violation")) {
       Matcher matches = STRICT.matcher(message);
       return "strict mode violation: " + (matches.find() ? matches.group(1) : "multiple")
-          + " matches; expected exactly one element";
+          + " matches; use a more specific locator or .first() if the first match is intended";
     }
     String reason = null;
     for (String line : message.split("\\R")) {

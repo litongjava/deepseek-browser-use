@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -420,15 +421,24 @@ public class PlaywrightService {
    */
   private static final long BLANK_RECOVERY_NANOS = 2_500_000_000L;
 
-  /**
-   * 启动一个任务的浏览器(浏览器类型按配置里的默认值)
-   *
-   * <p>等价于 {@code start(id, headless, null)},见 {@link #start(Long, boolean, String)}。
-   */
+  private static final String ATTACH_HINT = "Use page and context in a new script after attaching.";
+
   public RespBodyVo attach(Long id, String endpoint, String targetId, String url, boolean listOnly) {
+    return attach(id, endpoint, targetId, url, listOnly, false);
+  }
+
+  Browser connectExternal(String endpoint) {
+    return playwright().chromium().connectOverCDP(endpoint, new BrowserType.ConnectOverCDPOptions().setTimeout(10000));
+  }
+
+  public RespBodyVo attach(Long id, String endpoint, String targetId, String url, boolean listOnly, boolean replace) {
     long taskId = id == null ? SnowflakeIdUtils.id() : id;
-    if (!listOnly && INSTANCES.containsKey(taskId)) {
-      return notStartedFailure("TASK_ALREADY_EXISTS", "Task already exists; close it before attaching", Kv.create());
+    BrowserInstance previous = INSTANCES.get(taskId);
+    if (!listOnly && previous != null && (!replace || previous.externalBrowser == null)) {
+      String hint = previous.externalBrowser == null
+          ? "A managed browser cannot be replaced; explicitly close this task before calling attach. "
+          : "Use browserUse.attach({endpoint, replace:true}) or browserUse.close({}) followed by browserUse.attach({endpoint}). ";
+      return notStartedFailure(ActionError.TASK_ALREADY_EXISTS, "Task already exists. " + hint + ATTACH_HINT, Kv.create());
     }
     if (listOnly) {
       List<Kv> httpTargets = PlaywrightDriverCompat.listTargetsOverHttp(endpoint, 5000);
@@ -439,10 +449,10 @@ public class PlaywrightService {
     // Reuse the shared driver; closing a connectOverCDP Browser only drops this connection and leaves the
     // external host and its pages running.
     Browser browser = null;
+    BrowserInstance instance = null;
     boolean retained = false;
     try {
-      browser = playwright().chromium().connectOverCDP(endpoint,
-          new BrowserType.ConnectOverCDPOptions().setTimeout(10000));
+      browser = connectExternal(endpoint);
       List<Kv> targets = new ArrayList<>();
       List<Page> matches = new ArrayList<>();
       List<String> ids = new ArrayList<>();
@@ -471,7 +481,7 @@ public class PlaywrightService {
         return targetSelectionFailure(targets, matches.size());
       }
       Page page = matches.get(0);
-      BrowserInstance instance = new BrowserInstance(taskId, page.context(), page, Path.of("."), null);
+      instance = new BrowserInstance(taskId, page.context(), page, Path.of("."), null);
       instance.externalBrowser = browser;
       instance.externalIdentity = Kv.by("mode", "external-cdp").set("lifecycleOwner", "external")
           .set("targetId", ids.get(0)).set("url", page.url()).set("targetType", "page")
@@ -481,16 +491,53 @@ public class PlaywrightService {
       instance.pages.add(page);
       instance.recorderMode = "off";
       attachListeners(instance, page);
-      INSTANCES.put(taskId, instance);
-      retained = true;
-      return RespBodyVo.ok(Kv.by("id", taskId).set("browser", externalObservation(instance)));
+      Kv identity = externalObservation(instance);
+      Kv result = Kv.by("id", taskId).set("browser", identity).set("replaced", previous != null).set("hint", ATTACH_HINT);
+      // Coordinate only publication with start/close. Never overwrite a task changed during CDP I/O.
+      synchronized (PlaywrightService.class) {
+        CommandControl.checkpoint("attach-publication");
+        if (!browser.isConnected() || page.isClosed() || !Boolean.TRUE.equals(((Kv) identity.get("page")).get("available"))) {
+          return notStartedFailure("EXTERNAL_TARGET_CLOSED", "New target unavailable; run targets and attach again", Kv.create());
+        }
+        retained = previous == null ? INSTANCES.putIfAbsent(taskId, instance) == null
+            : INSTANCES.replace(taskId, previous, instance);
+        if (!retained) {
+          return notStartedFailure("TASK_CHANGED", "Task changed during attach; check the current binding before retrying", Kv.create());
+        }
+      }
+      if (previous != null) {
+        disconnectExternal(previous, previous.externalBrowser);
+      }
+      return RespBodyVo.ok(result);
+    } catch (CancellationException cancelled) {
+      throw cancelled;
     } catch (RuntimeException error) {
-      return RespBodyVo.fail("External CDP attach failed; enable the debugging port and verify endpoint: "
-          + briefMessage(error.getMessage()));
+      return notStartedFailure("EXTERNAL_ATTACH_FAILED", "External CDP attach failed; enable the debugging port and verify endpoint: "
+          + briefMessage(error.getMessage()), Kv.create());
     } finally {
       if (!retained && browser != null) {
-        browser.close();
+        disconnectExternal(instance, browser);
       }
+    }
+  }
+
+  // A stale connection may already be dead. Cleanup must not mask a refusal or undo a committed swap.
+  private static void disconnectExternal(BrowserInstance instance, Browser browser) {
+    if (instance != null) {
+      instance.detached = true;
+      for (Page page : new ArrayList<>(instance.pages)) {
+        try {
+          detachTaskPage(instance, page);
+        } catch (RuntimeException error) {
+          log.warn("Failed to detach external task {}: {}", instance.id, error.getMessage());
+        }
+      }
+      instance.pages.clear();
+    }
+    try {
+      browser.close();
+    } catch (RuntimeException error) {
+      log.warn("External CDP disconnect failed: {}", error.getMessage());
     }
   }
 
@@ -2754,7 +2801,11 @@ public class PlaywrightService {
     List<Runnable> cleanup = inst.listenerCleanup.remove(page);
     if (cleanup != null) {
       for (Runnable remove : cleanup) {
-        remove.run();
+        try {
+          remove.run();
+        } catch (RuntimeException error) {
+          log.warn("Failed to remove listener for task {}: {}", inst.id, error.getMessage());
+        }
       }
     }
     if (!page.isClosed()) {
@@ -12736,12 +12787,7 @@ public class PlaywrightService {
     }
     inst.detached = true;
     if (inst.externalBrowser != null) {
-      try {
-        for (Page page : new ArrayList<>(inst.pages)) { detachTaskPage(inst, page); }
-      } finally {
-        inst.externalBrowser.close();
-        inst.pages.clear();
-      }
+      disconnectExternal(inst, inst.externalBrowser);
       return RespBodyVo.ok(Kv.by("mode", "external-cdp").set("hostRetained", true)
           .set("pagesRetained", true).set("remainingTasks", INSTANCES.size()));
     }

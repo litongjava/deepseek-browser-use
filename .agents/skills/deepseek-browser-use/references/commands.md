@@ -14,7 +14,7 @@
 | `delete_profile` | `name` | 删除 `browser.profiles.dir` 下的命名 profile 及其中的登录状态；使用中的 profile 会被拒绝，用户自己的 Chrome 目录不能用它删除 |
 | `close` | `id`, `closeBrowser`(bool，默认 false) | 结束任务；最后一个任务保留浏览器和页面（`ephemeral` 例外：浏览器随最后一个任务关闭，临时 profile 被删除）。显式 `closeBrowser:true` 才关闭浏览器，只关这个任务所在的浏览器，同一浏览器上有其他任务时拒绝；任务已结束后仍可显式关闭所有闲置浏览器 |
 | `targets` | `endpoint` | 列出外部 CDP 端点上的页面，返回 `data.targets`（`targetId`、`url`、`type`、`title`）；只读，不建任务。`endpoint` 是浏览器/WebView2 的调试地址，不是 dsb 服务端口 |
-| `attach` | `id`(可选), `endpoint`, `targetId` 或 `url`(精确匹配，二选一) | 把一个外部 CDP 页面接成任务，之后照常用页面命令。必须恰好匹配一个目标：零个报 `EXTERNAL_TARGET_NOT_FOUND`，多个报 `EXTERNAL_TARGET_AMBIGUOUS`，附候选 `targets` 与 `matched`，未执行（`not-started`），修正后可重试。外部任务固定在该页面：不认领弹窗、不能切换/新开/关闭页签；`close` 只断开连接，不关外部浏览器。目标断线后需重新 `attach`。详见 [桌面接入](desktop-testing.md) |
+| `attach` | `id`(可选), `endpoint`, `targetId` 或 `url`(精确匹配，可选), `replace`(bool，默认 false) | 把一个外部 CDP 页面接成任务。必须恰好匹配一个目标：零个报 `EXTERNAL_TARGET_NOT_FOUND`，多个报 `EXTERNAL_TARGET_AMBIGUOUS`，附候选 `targets` 与 `matched`。`replace:true` 仅替换当前任务的外部连接，连接或选页失败保留旧绑定；检查 `data.replaced` 和 `data.browser` 后另起脚本操作页面。外部任务固定在该页面：不认领弹窗、不能切换/新开/关闭页签；`close` 只断开连接，不关外部浏览器。目标断线后需重新 `attach`。详见 [桌面接入](desktop-testing.md) |
 
 ### 导航与页面信息
 

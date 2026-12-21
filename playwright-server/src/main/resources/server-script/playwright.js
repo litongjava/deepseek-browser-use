@@ -19,12 +19,13 @@ function installPlaywright(invoke, run, handlers) {
   };
   const decode = v => Array.isArray(v) ? v.map(decode) : v?.$map ? Object.fromEntries(Object.entries(v.$map).map(([k,x])=>[k,decode(x)])) : v?.$pw ? wrap(v.kind,v.$pw) : v?.$void ? undefined : v;
   const result = v => v instanceof Promise ? v.then(decode) : decode(v);
-  function wrap(kind,id=0) {
+  function wrap(kind,id=0,negated=false) {
     const extras = Object.create(null);
-    const call = (name,args) => result(invoke('playwright',kind+'.'+name,{id,args:encode(args)}));
+    const call = (name,args) => result(invoke('playwright',kind+(negated?'.not.':'.')+name,{id,args:encode(args)}));
     const proxy = new Proxy(extras,{get(target,key) {
       if (key==='then' || typeof key==='symbol') return undefined;
       if (key==='toJSON') return () => ({kind,handle:id});
+      if (kind==='expect' && key==='not') return wrap(kind,id,!negated);
       if (Object.hasOwn(target,key)) return target[key];
       if (['keyboard','mouse','touchscreen','clock','request'].includes(key) && (kind==='page'||kind==='context')) {
         if ((key==='keyboard'||key==='mouse') && !id) return wrap(key);

@@ -14,6 +14,15 @@ endpoint 是调试地址，不是 dsb 服务端口。`targets` 每项含 `target
 
 外部任务固定目标，不认领弹窗、不自动补页签、不允许切换或关闭页签。目标关闭或断线后需明确重新 attach。`close`（含 `--close-browser`）只断开本任务连接，保留宿主和其他任务。
 
+切换到另一个已转发的设备时，先用 `targets` 确认目标。默认 `replace:false` 不覆盖任务，显式 `replace:true` 仅允许替换本任务的外部 CDP 连接，不替换 dsb 启动的浏览器。新连接失败或目标不唯一时保留旧绑定，成功后 `data.replaced` 表示是否替换了原连接。确认回执中的目标后，另起脚本操作页面，旧脚本的句柄不会移交：
+
+```powershell
+dsb -e 'return await browserUse.attach({endpoint:browserUse.args.endpoint,replace:true})' --arg endpoint=http://127.0.0.1:9223
+dsb -e 'return {title:await page.title(), url:await page.url()}'
+```
+
+也可以先 `await browserUse.close({})` 再 `await browserUse.attach({endpoint})`，但新连接失败时不会恢复旧连接。脚本中的 `replace` 不创建或移除 ADB 转发，手动创建的转发由创建者清理。
+
 ## 环境校验
 
 URL/Tauri 标志不能证明真实后端。项目提供只读断言，核验 URL、版本、mock 状态及后端身份；缺失字段和 unknown 不能当作 real。

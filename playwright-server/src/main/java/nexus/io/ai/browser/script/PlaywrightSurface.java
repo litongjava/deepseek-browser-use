@@ -13,8 +13,16 @@ final class PlaywrightSurface {
       Download.class, ConsoleMessage.class, Touchscreen.class, Clock.class, Worker.class);
   static final Map<String,String> ALIASES = Map.of("goto","navigate", "$","querySelector", "$$","querySelectorAll",
       "$eval","evalOnSelector", "$$eval","evalOnSelectorAll", "continue","resume");
-  static final List<String> EXPECT = List.of("toBeVisible","toBeHidden","toHaveText","toContainText","toHaveValue",
-      "toHaveCount","toHaveURL","toHaveTitle");
+  static final Map<String,String> PAGE_EXPECT = Map.of("toHaveURL","hasURL", "toHaveTitle","hasTitle");
+  static final Map<String,String> LOCATOR_EXPECT = Map.ofEntries(
+      Map.entry("toBeVisible","isVisible"), Map.entry("toBeHidden","isHidden"),
+      Map.entry("toBeEnabled","isEnabled"), Map.entry("toBeDisabled","isDisabled"),
+      Map.entry("toBeEditable","isEditable"), Map.entry("toBeChecked","isChecked"),
+      Map.entry("toBeFocused","isFocused"), Map.entry("toBeEmpty","isEmpty"),
+      Map.entry("toBeAttached","isAttached"), Map.entry("toBeInViewport","isInViewport"),
+      Map.entry("toHaveText","hasText"), Map.entry("toContainText","containsText"),
+      Map.entry("toHaveValue","hasValue"), Map.entry("toHaveCount","hasCount"),
+      Map.entry("toHaveAttribute","hasAttribute"), Map.entry("toHaveClass","hasClass"), Map.entry("toHaveCSS","hasCSS"));
   static final Map<String,SortedSet<String>> NAMES = new TreeMap<>();
   static String group(Class<?> api) {
     if (api == BrowserContext.class) { return "context"; }
@@ -53,7 +61,9 @@ final class PlaywrightSurface {
       if (api == Response.class || api == APIResponse.class) { names.add("json"); }
       NAMES.put(group(api),names);
     }
-    NAMES.put("expect",new TreeSet<>(EXPECT));
+    SortedSet<String> assertions = new TreeSet<>(LOCATOR_EXPECT.keySet());
+    assertions.addAll(PAGE_EXPECT.keySet());
+    NAMES.put("expect",assertions);
   }
   private PlaywrightSurface() {}
 }

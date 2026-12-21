@@ -59,7 +59,13 @@ public class CommandTable {
   static {
     put("run_script", "code:string! args:object state:boolean failureScreenshot:boolean timeoutMs:integer", (svc, id, a) ->
         RespBodyVo.fail("run_script requires a top-level command controller"));
-    put("attach", "endpoint:string! targetId:string url:string", (svc, id, a) -> svc.attach(id, reqStr(a, "endpoint"), a.getString("targetId"), a.getString("url"), false));
+    put("attach", "endpoint:string! targetId:string url:string replace:boolean", (svc, id, a) -> {
+      String endpoint = reqStr(a, "endpoint");
+      String targetId = a.getString("targetId");
+      String url = a.getString("url");
+      return optBool(a, "replace") ? svc.attach(id, endpoint, targetId, url, false, true)
+          : svc.attach(id, endpoint, targetId, url, false);
+    });
     put("targets", "endpoint:string!", (svc, id, a) -> svc.attach(id, reqStr(a, "endpoint"), null, null, true));
     put("get_diagnostics", "", (svc, id, a) -> RespBodyVo.ok(CommandControl.diagnostics(id)));
     put("cancel_command", "commandId:string!", (svc, id, a) -> RespBodyVo.ok(CommandControl.cancel(id, reqStr(a, "commandId"))));

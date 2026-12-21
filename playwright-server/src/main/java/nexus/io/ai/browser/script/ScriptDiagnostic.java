@@ -56,6 +56,9 @@ public final class ScriptDiagnostic {
       String name=method.substring(method.lastIndexOf('.')+1);
       boolean selector=method.startsWith("page.") || method.startsWith("frame.");
       boolean fill=name.equals("fill") || name.equals("type") || name.equals("pressSequentially");
+      // A matcher argument can itself be a credential, even when the assertion succeeds.
+      if (method.startsWith("expect.") && name.equals("toHaveValue") && !a.isEmpty()) { a.set(0,MASK); }
+      if (method.startsWith("expect.") && name.equals("toHaveAttribute") && a.size()>1) { a.set(1,MASK); }
       for (int i=0;i<a.size();i++) {
         String key="arg"+(i+1);
         if (i==0 && name.equals("goto")) { key="url"; }
@@ -94,27 +97,54 @@ public final class ScriptDiagnostic {
   /** A fixed word for why a page call failed. It never contains page or argument text, so sensitive scripts may return it. */
   public static String reason(RuntimeException error) {
     String text=error.getMessage()==null?"":error.getMessage();
+    if (error.getCause() instanceof AssertionError) { return "expectation_not_met"; }
     if (text.contains("strict mode violation")) { return "several_matches"; }
     if (text.contains("has been closed") || text.contains("context was destroyed")) { return "page_changed"; }
     if (text.contains("intercepts pointer events") || text.startsWith("[ELEMENT_OBSCURED]")) { return "covered"; }
-    if (error.getCause() instanceof AssertionError) { return "expectation_not_met"; }
     if (error instanceof TimeoutError || text.contains("Timeout ")) {
       return text.contains("waiting for") && !text.contains("resolved to")?"not_found":"timeout";
     }
     return null;
   }
 
+  // Only copy numeric counts and known state words. Never echo an assertion log, attribute or input value.
+  private static final Pattern COUNT=Pattern.compile("(?m)^Received: (\\d+)(?:\\.0)?$");
+  private static final Pattern STATE=Pattern.compile("unexpected value \"(disabled|enabled|editable|readOnly|checked|unchecked|indeterminate|visible|hidden|attached|detached|focused|unfocused)\"");
+  private static String assertionFailure(String method,JSONArray args,String text) {
+    String name=method.substring(method.lastIndexOf('.')+1);
+    boolean negated=method.startsWith("expect.not.");
+    String prefix=method+" failed; expected: ";
+    if (name.equals("toHaveCount") && args!=null && !args.isEmpty() && args.get(0) instanceof Number count) {
+      Matcher actual=COUNT.matcher(text);
+      return prefix+(negated ? "not " : "")+count+"; actual: "+(actual.find() ? actual.group(1) : "unknown");
+    }
+    if (name.startsWith("toBe")) {
+      String state=name.equals("toBeInViewport") ? "in viewport" : name.substring(4).toLowerCase(Locale.ROOT);
+      JSONObject opts=args!=null && !args.isEmpty() && args.get(0) instanceof JSONObject o ? o : new JSONObject();
+      if (opts.getBooleanValue("indeterminate")) { state="indeterminate"; }
+      if (negated != Boolean.FALSE.equals(opts.get(state))) { state="not "+state; }
+      if (opts.get("ratio") instanceof Number ratio) { state+=" (ratio "+ratio+")"; }
+      Matcher values=STATE.matcher(text);
+      String actual=null;
+      while (values.find()) { actual=values.group(1); }
+      if (actual==null && text.contains("<element(s) not found>")) { actual="not found"; }
+      if (state.equals("visible") && (actual==null || actual.equals("hidden"))) { actual="not visible"; }
+      return prefix+state+(actual==null ? "" : "; actual: "+actual);
+    }
+    return method+" failed; assertion did not match";
+  }
+
   public static String failure(String method, Object target, JSONArray args, RuntimeException error) {
     String text=error.getMessage();
     if (text == null) { return "Script failed"; }
-    if (text.contains("strict mode violation")) { return ActionError.actionReason(text,null); }
     if (method.startsWith("expect.") && error.getCause() instanceof AssertionError) {
-      // Assertion logs may echo both the expected and actual contents of a private field.
-      return switch (method) {
-        case "expect.toBeVisible" -> "element is not visible; waiting for visible";
-        case "expect.toBeHidden" -> "element is still visible; waiting for hidden";
-        default -> "assertion did not match; waiting for "+method;
-      };
+      return assertionFailure(method,args,text);
+    }
+    if (text.contains("strict mode violation")) {
+      String reason=ActionError.actionReason(text,null);
+      if (reason==null) { return message(text); }
+      if (!reason.startsWith("strict mode violation")) { return reason; }
+      return reason+StrictMatch.preview(target,args);
     }
     if (text.contains("intercepts pointer events") && !text.startsWith("[ELEMENT_OBSCURED]")) {
       if (args!=null && !args.isEmpty() && args.get(0) instanceof String selector) {

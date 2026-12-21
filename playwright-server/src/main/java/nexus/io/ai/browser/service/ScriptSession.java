@@ -33,6 +33,7 @@ final class ScriptSession {
   private PlaywrightCall playwright;
   private ScriptEvents events;
   private BrowserInstance binding;
+  private final Runnable cleanup = this::closeListeners;
   private boolean privateState;
 
   synchronized void reserve() {
@@ -50,6 +51,14 @@ final class ScriptSession {
     return "[" + code + "] " + message;
   }
 
+  private void closeListeners() {
+    try {
+      if (events != null) { events.close(); }
+    } finally {
+      if (network != null) { network.close(); }
+    }
+  }
+
   RespBodyVo execute() {
     JSONObject result;
     try { result = exchange.run(ScriptSchema.input(params).fluentPut("timeoutMs",remainingMs()), this::step); }
@@ -57,8 +66,13 @@ final class ScriptSession {
       result = JSONObject.of("ok", false, "code", "SCRIPT_ERROR", "message", "Script engine stopped: " + fault.getClass().getSimpleName());
     }
     finally {
-      if (events != null) { events.close(); }
-      if (network != null) { network.close(); }
+      if (binding != null && binding.externalBrowser != null) {
+        // Detach consumes this list before closing CDP. Never unroute a disconnected page twice.
+        List<Runnable> listeners = binding.listenerCleanup.get(binding.page);
+        if (listeners != null && listeners.remove(cleanup)) { cleanup.run(); }
+      } else {
+        cleanup.run();
+      }
     }
     boolean ok = result.getBooleanValue("ok") && !exhausted;
     String message = exhausted ? "Maximum of 200 steps exceeded" : safe(ScriptDiagnostic.message(result.getString("message")));
@@ -74,7 +88,10 @@ final class ScriptSession {
       if (result.getJSONObject("cause")!=null) { data.set("cause",result.getJSONObject("cause")); }
       if (result.getString("frame")!=null) { data.set("frame",safe(result.getString("frame"))); }
     }
-    if ((!ok || params.getBooleanValue("state")) && !privateState && !params.getBooleanValue("sensitive") && browser.getInstance(id) != null) {
+    // A refused attach must not read the old device, which may be unavailable or unrelated.
+    boolean discoveryFailure=!ok && !steps.isEmpty() && List.of("attach","targets").contains(steps.getLast().getStr("method"));
+    if (!discoveryFailure && (!ok || params.getBooleanValue("state")) && !privateState && !params.getBooleanValue("sensitive")
+        && browser.getInstance(id) != null && (binding==null || binding==browser.getInstance(id))) {
       CommandControl.checkpoint("script-state");
       RespBodyVo state = commands.executeScriptStep(this,id,"get_browser_state",JSONObject.of("includeElements",false,"highlight",false,"screenshot",false));
       if (state.isOk() && state.getData() instanceof Kv s) {
@@ -150,9 +167,10 @@ final class ScriptSession {
       } else { registry(method,args,reply); }
       reply.putIfAbsent("ok", true);
     } catch (RuntimeException error) {
-      String message = hidden || privateValue ? "[redacted]" : target == null ? ScriptDiagnostic.message(error.getMessage())
-          : ScriptDiagnostic.failure(method,target,args.getJSONArray("args"),error);
       String reason = ScriptDiagnostic.reason(error);
+      String message = hidden || privateValue ? "[redacted]" : target == null ? ScriptDiagnostic.message(error.getMessage())
+          : privateState && "several_matches".equals(reason) ? ActionError.actionReason(error.getMessage(),null)
+          : ScriptDiagnostic.failure(method,target,args.getJSONArray("args"),error);
       if (reason != null) { entry.set("reason",reason); }
       reply = JSONObject.of("ok",false,"code","SCRIPT_CALL_FAILED","message",safe(message));
       if (playwright != null && params.getBooleanValue("failureScreenshot") && !privateState) {
@@ -178,6 +196,9 @@ final class ScriptSession {
     playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,()->browser.openPage(instance),id,this::remainingMs);
     CommandControl owner=CommandControl.current();
     events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages,()->CommandControl.current()==owner);
+    if (instance.externalBrowser != null) {
+      instance.listenerCleanup.computeIfAbsent(instance.page, ignored -> new ArrayList<>()).add(cleanup);
+    }
   }
 
   private String responseBody(String requestId) {

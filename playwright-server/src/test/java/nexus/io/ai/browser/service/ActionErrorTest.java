@@ -14,7 +14,7 @@ public class ActionErrorTest {
     assertTrue(ActionError.actionReason(log+"\nclick action done",null).contains("do not repeat"));
     assertEquals(ActionError.ACTION_UNCERTAIN,ActionError.code(log+"\nclick action done"));
     assertTrue(ActionError.actionReason("waiting for getByRole('button')",null).contains("attached"));
-    assertEquals("strict mode violation: 2 matches; expected exactly one element",
+    assertEquals("strict mode violation: 2 matches; use a more specific locator or .first() if the first match is intended",
         ActionError.actionReason("strict mode violation: locator('private') resolved to 2 elements:\n1) <input>",null));
     assertEquals("[3]<button role=dialog>",ActionProbe.blocker(Map.of("hit",
         Map.of("index",3,"tag","BUTTON","role","dialog","name","token=private"))));

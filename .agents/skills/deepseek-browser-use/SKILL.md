@@ -24,7 +24,9 @@ await expect(page.getByRole("heading", {name: "Summary"})).toBeVisible();
 return await page.getByRole("main").innerText();
 ```
 
-脚本里的调用出错即抛出，可用 `try/catch` 或 `.catch()` 处理可选步骤。复选框被样式层遮住时点它的标签文字。
+脚本里的调用出错即抛出，可用 `try/catch` 或 `.catch()` 处理可选步骤。复选框被样式层遮住时点它的标签文字。用 `await expect(button).toBeEnabled()`、`await expect(field).not.toBeEmpty()` 等待状态；完整断言见 [脚本参考](references/batch-and-js.md)。严格匹配报错时根据候选缩小范围，不要盲选第一项。
+
+切换本任务的外部 WebView 时，单独执行 `return await browserUse.attach({endpoint: browserUse.args.endpoint, replace: true})`，宿主工具传 `ensure_page:false`。确认新目标后另起脚本操作页面。连接失败保留原绑定，不替换自管浏览器。详见 [外部接入](references/desktop-testing.md)。
 
 ## 选择 dsb 入口
 

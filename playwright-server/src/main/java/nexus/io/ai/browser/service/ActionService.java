@@ -541,7 +541,7 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
     }
     return awaitWithLimit(limit, method, () -> {
       RespBodyVo result = run(id, method, params);
-      if (result != null && !result.isOk() && !ActionError.COMMAND_TIMEOUT.equals(errorCodeOf(result))) {
+      if (result != null && !result.isOk() && !isCdpDiscovery(method) && !ActionError.COMMAND_TIMEOUT.equals(errorCodeOf(result))) {
         CommandControl.checkpoint("failure-observation");
         attachPageContext(result, id);
       }
@@ -876,6 +876,11 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
     return value instanceof Number ? ((Number) value).intValue() : fallback;
   }
 
+  // Discovery and reattachment must work even when the previous page no longer responds.
+  private static boolean isCdpDiscovery(String method) {
+    return "attach".equals(method) || "targets".equals(method);
+  }
+
   private RespBodyVo run(Long id, String method, JSONObject params) {
     if (method == null || method.isBlank()) {
       return RespBodyVo.fail("缺少参数 method");
@@ -897,7 +902,7 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
     JSONObject expectation = args.getJSONObject("expect");
     String readback = args.getString("readback");
     JSONObject precondition = args.getJSONObject("precondition");
-    BrowserInstance attached = id == null ? null : svc.getInstance(id);
+    BrowserInstance attached = id == null || isCdpDiscovery(method) ? null : svc.getInstance(id);
     if (attached != null && attached.externalBrowser != null && !"close".equals(method)) {
       try {
         attached.page.evaluate("() => location.href");
@@ -958,7 +963,9 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
       if (result.isOk()) {
         Kv observed = result.getData() instanceof Kv existing ? existing : Kv.by("result", result.getData());
         if (preconditionResult != null) { observed.set("preconditionResult", preconditionResult); }
-        if (attached != null && attached.externalIdentity != null) {
+        if ("attach".equals(method) && observed.get("browser") != null) {
+          observed.set("environmentIdentity", observed.get("browser"));
+        } else if (attached != null && attached.externalIdentity != null) {
           observed.set("environmentIdentity", svc.externalObservation(attached));
         }
         CommandControl.actionCompleted();

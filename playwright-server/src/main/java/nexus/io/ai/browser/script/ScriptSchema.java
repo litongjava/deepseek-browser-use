@@ -2,6 +2,8 @@ package nexus.io.ai.browser.script;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import com.alibaba.fastjson2.JSONObject;
 import com.jfinal.kit.Kv;
@@ -44,6 +46,7 @@ public final class ScriptSchema {
     }
     spec.append("}\ndeclare const browserUse: BrowserUse;\ninterface ScriptOptions { commandTimeoutMs?: number; sensitive?: boolean; expect?: Params; precondition?: Params; readback?: string; snapshotVersion?: number | string }\n");
     for (String group : PlaywrightSurface.NAMES.keySet()) {
+      if (group.equals("expect")) { continue; }
       spec.append("interface Script").append(cap(group)).append(" {\n");
       for (String name : PlaywrightSurface.NAMES.get(group)) {
         if (group.equals("page") && name.equals("waitForEvent")) {
@@ -51,14 +54,29 @@ public final class ScriptSchema {
           continue;
         }
         boolean property=(group.equals("page") || group.equals("context")) && List.of("request","keyboard","mouse","clock","touchscreen").contains(name);
-        spec.append("  ").append(name).append(property ? ": Script"+cap(name.equals("request")?"apiRequest":name)+";\n" : "(...args: any[]): any;\n");
+        boolean locator=name.equals("locator") || name.startsWith("getBy") || group.equals("locator")
+            && List.of("and","or","filter","first","last","nth").contains(name);
+        spec.append("  ").append(name).append(property ? ": Script"+cap(name.equals("request")?"apiRequest":name)+";\n"
+            : "(...args: any[]): "+(locator ? "ScriptLocator" : "any")+";\n");
       }
       spec.append("}\n");
     }
-    DECLARATIONS = spec + "declare const page: ScriptPage, context: ScriptContext;\ndeclare function expect(target: ScriptPage | ScriptLocator): ScriptExpect;\n";
     StringBuilder table=new StringBuilder("# Script Playwright members\n\nGenerated from the bridge's public interfaces and JS adapters.\n\n");
-    PlaywrightSurface.NAMES.forEach((group,names) -> table.append("- **").append(group).append("**: `").append(String.join("`, `",names)).append("`\n"));
+    PlaywrightSurface.NAMES.forEach((group,names) -> {
+      if (!group.equals("expect")) { table.append("- **").append(group).append("**: `").append(String.join("`, `",names)).append("`\n"); }
+    });
+    assertions(spec,table,"Locator",PlaywrightSurface.LOCATOR_EXPECT);
+    assertions(spec,table,"Page",PlaywrightSurface.PAGE_EXPECT);
+    DECLARATIONS = spec + "declare const page: ScriptPage, context: ScriptContext;\n";
     MEMBERS=table.toString();
+  }
+  private static void assertions(StringBuilder spec,StringBuilder table,String type,Map<String,String> matchers) {
+    String name="Script"+type+"Expect";
+    TreeSet<String> names=new TreeSet<>(matchers.keySet());
+    spec.append("interface "+name+" {\n  readonly not: "+name+";\n");
+    for (String matcher : names) { spec.append("  "+matcher+"(...args: any[]): void;\n"); }
+    spec.append("}\ndeclare function expect(target: Script"+type+"): "+name+";\n");
+    table.append("- **expect("+type.toLowerCase(java.util.Locale.ROOT)+")**: `not`, `"+String.join("`, `",names)+"`\n");
   }
   private static String cap(String s) { return Character.toUpperCase(s.charAt(0)) + s.substring(1); }
   public static JSONObject input(JSONObject params) {

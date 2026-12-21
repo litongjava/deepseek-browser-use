@@ -68,19 +68,41 @@ public final class PlaywrightCall {
       case "context" -> page.context(); case "keyboard" -> page.keyboard(); case "mouse" -> page.mouse(); default -> page;
     };
   }
+  private Object assertion(Object receiver, String name, JSONArray args) {
+    boolean negated = name.startsWith("not.");
+    String matcher = negated ? name.substring(4) : name;
+    if (!PlaywrightSurface.NAMES.get("expect").contains(matcher)) {
+      throw new IllegalArgumentException("expect."+name+" is not supported; supported: "
+          +String.join(", ",PlaywrightSurface.NAMES.get("expect")));
+    }
+    if (PlaywrightSurface.PAGE_EXPECT.containsKey(matcher)) {
+      if (!(receiver instanceof Page page)) {
+        throw new IllegalArgumentException("expect."+name+" requires a Page, received Locator");
+      }
+      PageAssertions assertions = assertThat(page);
+      return pack(PlaywrightArguments.invoke(this,negated ? assertions.not() : assertions,
+          PageAssertions.class,PlaywrightSurface.PAGE_EXPECT.get(matcher),args));
+    }
+    if (!(receiver instanceof Locator locator)) {
+      throw new IllegalArgumentException("expect."+name+" requires a Locator, received Page");
+    }
+    // Java only accepts name + value. A present attribute may have an empty value.
+    if (matcher.equals("toHaveAttribute") && (args.size()==1 || args.size()==2
+        && args.get(1) instanceof JSONObject options && !options.containsKey("$regex"))) {
+      args=new JSONArray(args);
+      args.add(1,JSONObject.of("$regex",".*","flags",""));
+    }
+    LocatorAssertions assertions = assertThat(locator);
+    return pack(PlaywrightArguments.invoke(this,negated ? assertions.not() : assertions,
+        LocatorAssertions.class,PlaywrightSurface.LOCATOR_EXPECT.get(matcher),args));
+  }
   public Object execute(String method, JSONObject params) {
     String[] parts = method.split("\\.",2);
     String group=parts[0], name=parts[1];
     Object receiver=receiver(group,params.getIntValue("id"));
     Class<?> api=api(receiver);
     JSONArray args=params.getJSONArray("args");
-    if (group.equals("expect") && PlaywrightSurface.EXPECT.contains(name)) {
-      boolean loc=receiver instanceof Locator;
-      String javaName=switch(name) { case "toBeVisible" -> "isVisible"; case "toBeHidden" -> "isHidden";
-        case "toContainText" -> "containsText"; default -> "has"+name.substring(6); };
-      return pack(PlaywrightArguments.invoke(this,loc?assertThat((Locator)receiver):assertThat((Page)receiver),
-          loc?LocatorAssertions.class:PageAssertions.class,javaName,args));
-    }
+    if (group.equals("expect")) { return assertion(receiver,name,args); }
     if (api == null || !PlaywrightSurface.group(api).equals(group)) { throw new IllegalArgumentException("Incorrect script receiver: "+group); }
     if (!PlaywrightSurface.scopeAllows(api,name)) { throw new IllegalArgumentException(method+" affects the shared browser outside this task; use task lifecycle commands"); }
     if (!PlaywrightSurface.NAMES.get(group).contains(name)) { throw new IllegalArgumentException("Unknown Playwright member: "+method); }

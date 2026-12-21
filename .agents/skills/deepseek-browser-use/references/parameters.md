@@ -9,7 +9,7 @@
 | 方法 | 参数 | 必选组 | 枚举 |
 | --- | --- | --- | --- |
 | `run_script` | code:string! args:object state:boolean failureScreenshot:boolean timeoutMs:integer |  | {} |
-| `attach` | endpoint:string! targetId:string url:string |  | {} |
+| `attach` | endpoint:string! targetId:string url:string replace:boolean |  | {} |
 | `targets` | endpoint:string! |  | {} |
 | `get_diagnostics` |  |  | {} |
 | `cancel_command` | commandId:string! |  | {} |

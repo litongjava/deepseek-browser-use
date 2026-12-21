@@ -14,7 +14,7 @@ import org.junit.*;
 public class LiveBridgeTest {
   private HttpServer fixture;
   private String url, id;
-  private record Output(int exit,String text,long ms) {}
+  record Output(int exit,String text,long ms) {}
   @Before public void localPage() throws Exception {
     id=System.getProperty("dsb.live.id"); Assume.assumeNotNull(id);
     fixture=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
@@ -27,13 +27,62 @@ public class LiveBridgeTest {
   }
   @After public void stop() { if (fixture!=null) { fixture.stop(0); } }
   private Output probe(String source,String... flags) throws Exception {
-    List<String> command=new ArrayList<>(List.of("dsb","--no-record","-e",source,"--arg","url="+url,"--timeout","15"));
+    List<String> options=new ArrayList<>(List.of("--arg","url="+url));
+    options.addAll(List.of(flags));
+    return probeOnTask(id,source,options.toArray(String[]::new));
+  }
+  static Output probeOnTask(String id,String source,String... flags) throws Exception {
+    List<String> command=new ArrayList<>(List.of("dsb","--no-record","-e",source,"--timeout","15"));
     command.addAll(List.of(flags));
     ProcessBuilder pb=new ProcessBuilder(command).redirectErrorStream(true);
     pb.environment().put("DSB_TASK_ID",id);
     long start=System.nanoTime(); Process p=pb.start(); String text=new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
     Output result=new Output(p.waitFor(),text.strip(),(System.nanoTime()-start)/1_000_000);
     System.out.println("dsb wall="+result.ms+"ms exit="+result.exit+" "+result.text); return result;
+  }
+  @Test public void assertionOptionsAndNegation() throws Exception {
+    Output out=probe("""
+        await page.goto(browserUse.args.url);
+        await page.setContent('<title>Form</title><button disabled data-x="">Save</button><input type=checkbox>');
+        const b=page.locator('button'), check=expect(b);
+        await check.not.toBeEnabled(); await check.toBeDisabled();
+        await check.toHaveAttribute('data-x'); await check.not.toHaveAttribute('missing',{timeout:300});
+        await expect(page.locator('input')).toBeChecked({checked:false});
+        await expect(page).not.toHaveURL(/login/); await expect(page).not.toHaveTitle('Other');
+        const errors=[];
+        for (const fn of [()=>expect(page).not.toHaveTitle('Form',{timeout:200}),
+                          ()=>check.not.toBeDisabled({timeout:200}),()=>check.toHaveCount(2,{timeout:200})]) {
+          try { await fn(); } catch (e) { errors.push(e.message); }
+        }
+        return {errors};
+        """);
+    assertEquals(out.text,0,out.exit);
+    assertTrue(out.text,out.text.contains("expect.not.toHaveTitle failed"));
+    assertTrue(out.text,out.text.contains("expect.not.toBeDisabled failed"));
+    assertTrue(out.text,out.text.contains("expected: 2; actual: 1"));
+  }
+  @Test public void strictPreviewDoesNotDispatchOrReturnInput() throws Exception {
+    Output out=probe("""
+        await page.goto(browserUse.args.url);
+        await page.setContent(`<button onclick="window.clicked=true">保存</button><button hidden>Cancel</button>
+          <input type=password value=private><textarea>private</textarea>`);
+        const errors=[];
+        for (const fn of [()=>page.locator('button').click(), ()=>expect(page.locator('button')).toBeVisible(),
+                          ()=>page.locator('input,textarea').click()]) {
+          try { await fn(); } catch(e) { errors.push(e.message); }
+        }
+        return {errors, clicked:await page.evaluate(()=>!!window.clicked)};
+        """);
+    assertEquals(out.text,0,out.exit);
+    JSONObject result=JSONObject.parseObject(out.text);
+    assertFalse(result.getBooleanValue("clicked"));
+    assertEquals(3,result.getJSONArray("errors").size());
+    for (int i=0;i<2;i++) {
+      String msg=result.getJSONArray("errors").getString(i);
+      assertTrue(msg,msg.contains("<button> \"保存\" [visible]") && msg.contains("<button> \"Cancel\" [hidden]"));
+      assertTrue(msg,msg.contains(".first()"));
+    }
+    assertFalse(out.text,out.text.contains("private"));
   }
   @Test public void localActionOutcomes() throws Exception {
     String script;

@@ -164,7 +164,7 @@ dsb --id 1001 -e 'return await browserUse.executeJs(browserUse.args.query)' --ar
 | --- | --- | --- |
 | `BROWSER_CONFIG_CONFLICT` | 浏览器类型或媒体配置与已保留的浏览器不同，或这份 profile 已用另一种显示方式打开 | 改用相同配置共用它，或换 `--port`；不要关闭别人在用的浏览器 |
 | `DISPLAY_UNAVAILABLE` | Linux 服务没有 `DISPLAY`，又要显示窗口 | `--display :1`，或 `--headless` |
-| `TASK_ALREADY_EXISTS` | 这个任务 ID 已在运行 | 复用它，或换 `--id` |
+| `TASK_ALREADY_EXISTS` | 这个任务 ID 已在运行 | 复用任务。切换本任务的外部连接时用 `browserUse.attach({endpoint,replace:true})`，成功后另起脚本；自管浏览器不能自动替换 |
 | `TASK_NOT_FOUND` | 任务不存在（常见于服务重启后） | 先读取 `browserUse.listTasks()`，再重新 `start` |
 
 ## 动作已发生的错误：不要重复
