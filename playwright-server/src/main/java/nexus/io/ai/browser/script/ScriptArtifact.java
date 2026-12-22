@@ -9,7 +9,7 @@ import nexus.io.ai.browser.service.PlaywrightService;
 import nexus.io.ai.browser.upload.UploadStore;
 
 final class ScriptArtifact {
-  static JSONObject capture(PlaywrightCall scope,long task,Object target,Class<?> api,String method,JSONArray args) {
+  static JSONObject capture(PlaywrightCall scope,long task,Object target,Class<?> api,String method,JSONArray args,Runnable dispatch) {
     if (args.size()>1) { throw new IllegalArgumentException("Expected one options object"); }
     JSONObject opts=args.isEmpty()?new JSONObject():new JSONObject(args.getJSONObject(0));
     String suffix=method.equals("pdf")?"pdf": "jpeg".equals(opts.getString("type"))?"jpeg":"png";
@@ -17,7 +17,7 @@ final class ScriptArtifact {
     String file=name==null?UUID.randomUUID()+"."+suffix:name instanceof String s?s:"";
     Path root=PlaywrightService.dataDir(task).toAbsolutePath().normalize();
     Path dest=destination(root,file,suffix);
-    byte[] bytes=(byte[])PlaywrightArguments.invoke(scope,target,api,method,JSONArray.of(opts));
+    byte[] bytes=(byte[])PlaywrightArguments.invoke(scope,target,api,method,JSONArray.of(opts),dispatch);
     return write(root,dest,bytes);
   }
 

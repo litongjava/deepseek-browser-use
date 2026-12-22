@@ -97,6 +97,18 @@ public final class PlaywrightCall {
         LocatorAssertions.class,PlaywrightSurface.LOCATOR_EXPECT.get(matcher),args));
   }
   public Object execute(String method, JSONObject params) {
+    return execute(method,params,() -> {});
+  }
+
+  // Only fixed observations and locator builders bypass dispatch. Never infer purity from JavaScript.
+  private static final Set<String> READS = Set.of("locator","frameLocator","getByRole","getByText","getByLabel",
+      "getByAltText","getByPlaceholder","getByTestId","getByTitle","first","last","nth","filter","and","or","all",
+      "count","innerText","innerHTML","textContent","allInnerTexts","allTextContents","inputValue","getAttribute",
+      "isVisible","isHidden","isChecked","isDisabled","isEditable","isEnabled","boundingBox","ariaSnapshot",
+      "url","title","content","isClosed","frames","mainFrame","frame","context","waitFor","waitForSelector",
+      "waitForLoadState","waitForURL","waitForTimeout");
+
+  public Object execute(String method, JSONObject params, Runnable dispatch) {
     String[] parts = method.split("\\.",2);
     String group=parts[0], name=parts[1];
     Object receiver=receiver(group,params.getIntValue("id"));
@@ -110,6 +122,7 @@ public final class PlaywrightCall {
     if (receiver instanceof BrowserContext && name.equals("newPage")) {
       if (!args.isEmpty()) { throw new IllegalArgumentException("context.newPage takes no arguments; call goto(url) on the returned page"); }
       // The context is shared. Opening through the task makes the page its own before the script sees it.
+      dispatch.run();
       return pack(opener.get());
     }
     if (name.equals("setViewportSize") && args.size()==1) {
@@ -122,12 +135,14 @@ public final class PlaywrightCall {
       }
     }
     if (name.equals("pdf") || name.equals("screenshot")) {
-      JSONObject receipt=capture(receiver,api,name,args);
+      JSONObject receipt=capture(receiver,api,name,args,dispatch);
       return name.equals("pdf") ? receipt.getString("path") : receipt;
     }
     if (name.equals("json")) { return pack(JSON.parse((String)PlaywrightArguments.invoke(this,receiver,api,"text",new JSONArray()))); }
     args=actionOptions(receiver,name,args);
-    Object result=PlaywrightArguments.invoke(this,receiver,api,PlaywrightSurface.ALIASES.getOrDefault(name,name),args);
+    boolean read=Set.of("page","locator","frame","frameLocator","elementHandle").contains(group) && READS.contains(name);
+    Object result=PlaywrightArguments.invoke(this,receiver,api,PlaywrightSurface.ALIASES.getOrDefault(name,name),args,
+        read ? () -> {} : dispatch);
     if (receiver instanceof Page p && name.equals("setDefaultTimeout")) { explicitDefaults.add(p); }
     return pack(result);
   }
@@ -177,13 +192,13 @@ public final class PlaywrightCall {
     if (!(target instanceof Locator loc)) { return null; }
     try {
       if (loc.count()==1 && loc.isVisible()) {
-        return capture(loc,Locator.class,"screenshot",JSONArray.of(JSONObject.of("timeout",500))).getString("path");
+        return capture(loc,Locator.class,"screenshot",JSONArray.of(JSONObject.of("timeout",500)),() -> {}).getString("path");
       }
     } catch (RuntimeException unavailable) { /* Never retry a failed action for evidence. */ }
     return null;
   }
-  private JSONObject capture(Object receiver,Class<?> api,String method,JSONArray args) {
-    JSONObject receipt=ScriptArtifact.capture(this,task,receiver,api,method,args);
+  private JSONObject capture(Object receiver,Class<?> api,String method,JSONArray args,Runnable dispatch) {
+    JSONObject receipt=ScriptArtifact.capture(this,task,receiver,api,method,args,dispatch);
     artifacts.add(receipt);
     return receipt;
   }

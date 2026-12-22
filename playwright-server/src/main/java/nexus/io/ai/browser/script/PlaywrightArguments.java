@@ -38,6 +38,10 @@ final class PlaywrightArguments {
   }
 
   static Object invoke(PlaywrightCall scope, Object receiver, Class<?> api, String name, JSONArray args) {
+    return invoke(scope,receiver,api,name,args,() -> {});
+  }
+
+  static Object invoke(PlaywrightCall scope, Object receiver, Class<?> api, String name, JSONArray args, Runnable dispatch) {
     if (args == null) { throw new IllegalArgumentException("Expected Playwright arguments"); }
     String failure = "Unsupported Playwright API: " + api.getSimpleName() + "." + name + " arguments";
     for (Method method : api.getMethods()) {
@@ -57,6 +61,7 @@ final class PlaywrightArguments {
       }
       // Conversion is speculative; dispatch is not. Never try another overload after invoking the browser.
       try {
+        dispatch.run();
         scope.dispatched(receiver,name);
         Object result=method.invoke(receiver, values);
         return method.getReturnType()==void.class ? Void.TYPE : result;

@@ -949,16 +949,21 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
     boolean expectPopup = watchesPopup && Boolean.TRUE.equals(args.getBoolean("expectPopup"));
     Integer popupTimeoutMs = watchesPopup ? args.getInteger("popupTimeoutMs") : null;
     int tabCountBefore = watchesPopup ? svc.tabCount(id) : -1;
+    // The script's diagnostic snapshot must not overwrite the outcome it observes.
+    boolean scriptState = "get_browser_state".equals(method) && CommandControl.current() != null
+        && CommandControl.current().isScriptCommand() && expectation == null && readback == null && precondition == null;
+    CommandControl.Action action = new CommandControl.Action();
     try (RetryBudget commandBudget = RetryBudget.open(30000);
         PlaywrightService.NavigationWatch navigation = expectPopup && attached != null && attached.externalBrowser == null
             ? new PlaywrightService.NavigationWatch(attached.page) : null) {
       RespBodyVo result = dispatchWithSpuriousRetry(method, args, () -> {
-        CommandControl.dispatch();
+        if (!scriptState) { action.dispatch(); }
+        else { CommandControl.checkpoint("script-state"); }
         return executor.run(svc, id, args);
       });
       // An executor that refused before any side effect marks its result not-started; keep retrySafe true.
       if (!result.isOk() && result.getData() instanceof Kv refused && "not-started".equals(refused.getStr("actionStatus"))) {
-        CommandControl.notStarted();
+        action.notStarted();
       }
       if (result.isOk()) {
         Kv observed = result.getData() instanceof Kv existing ? existing : Kv.by("result", result.getData());
@@ -968,7 +973,7 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
         } else if (attached != null && attached.externalIdentity != null) {
           observed.set("environmentIdentity", svc.externalObservation(attached));
         }
-        CommandControl.actionCompleted();
+        action.completed();
         if (watchesPopup && !svc.watchNewTab(id, tabCountBefore, observed, expectPopup, popupTimeoutMs, navigation)) {
           observed.set("errorCode", ActionError.POPUP_NOT_OPENED).set("retryable", false)
               .set("note", "The click already happened; repeating it may submit twice. Read get_tabs or use wait_for_new_tab.");
@@ -1024,7 +1029,7 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
       return invalid;
     } catch (CommandRefusedException e) {
       // Refused before any side effect: reporting "unknown" here would make callers observe a page that never changed.
-      CommandControl.notStarted();
+      action.notStarted();
       RespBodyVo refused = RespBodyVo.fail("[" + e.code() + "] " + method + " 失败：" + e.getMessage());
       refused.setData(Kv.by("errorCode", e.code()).set("retryable", false).set("actionExecuted", false)
           .set("actionStatus", "not-started").set("hint", e.hint()));

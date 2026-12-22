@@ -139,22 +139,23 @@ final class ScriptSession {
         if (instance == null) { throw new IllegalStateException("No page for this task; start or attach first"); }
         if (method.equals("page.close") && instance.externalBrowser!=null) { throw new IllegalArgumentException("Cannot close an externally owned page; detach the task instead"); }
         if (method.equals("context.newPage") && instance.externalBrowser!=null) { throw new IllegalArgumentException("Cannot open a page in an externally owned browser"); }
-        CommandControl.dispatch();
         bind(instance);
         target=playwright.receiver(method.split("\\.",2)[0],args.getIntValue("id"));
         privateValue=ScriptDiagnostic.privateInput(method,target,args.getJSONArray("args"));
         privateState |= privateValue;
         entry.set("params",ScriptDiagnostic.summary(method,args,hidden,privateValue));
+        CommandControl.Action action = new CommandControl.Action();
         if (method.equals("page.waitForEvent")) {
           reply.put("value",events.popup((com.microsoft.playwright.Page)target,args.getJSONArray("args").getJSONObject(0),remainingMs()));
         } else if (List.of("page.on","page.once","page.off","page.route","page.unroute").contains(method)) {
           com.alibaba.fastjson2.JSONArray values=args.getJSONArray("args");
+          action.dispatch();
           events.change((com.microsoft.playwright.Page)target,method.substring(5),values.get(0),values.getString(1));
         } else {
           PlaywrightCall calls=playwright;
-          reply.put("value", StepLimit.run(calls.unbounded(method,args) ? PlaywrightService.commandTimeoutMs() : 0, method, () -> calls.execute(method,args)));
+          reply.put("value", StepLimit.run(calls.unbounded(method,args) ? PlaywrightService.commandTimeoutMs() : 0, method, () -> calls.execute(method,args,action::dispatch)));
         }
-        CommandControl.actionCompleted();
+        action.completed();
       } else if ("network".equals(kind)) {
         BrowserInstance instance = browser.getInstance(id);
         if (instance == null) { throw new IllegalStateException("No page for this task"); }

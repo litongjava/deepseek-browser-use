@@ -24,6 +24,9 @@ public final class CommandControl {
   private volatile boolean dispatched;
   private volatile boolean observationCompleted;
   private volatile Boolean actionExecuted = false;
+  // Script steps share a controller. A later success or refusal cannot resolve an earlier unknown.
+  private int unresolvedActions;
+  private boolean completedAction;
   private int pending;
   private boolean callerDone;
   volatile ScriptSession script;
@@ -57,35 +60,41 @@ public final class CommandControl {
     if (control != null) { control.stage = stage; }
   }
 
-  static void dispatch() {
-    checkpoint("dispatch");
-    CommandControl control = current();
-    if (control != null) {
+  // One logical action may involve retries or run nested script callbacks.
+  static final class Action {
+    private final CommandControl control = current();
+    private boolean started;
+
+    void dispatch() {
+      checkpoint("dispatch");
+      if (control == null) { return; }
       synchronized (control) {
         if (control.cancelRequested) { throw new CancellationException("Command cancelled before dispatch"); }
         control.dispatched = true;
         control.actionExecuted = null;
+        if (!started && control.isScriptCommand()) { control.unresolvedActions++; }
+        started = true;
       }
+    }
+
+    void notStarted() {
+      if (started) { control.resolve(false); started = false; }
+    }
+
+    void completed() {
+      if (started) { control.resolve(true); started = false; }
+      checkpoint("observation");
     }
   }
 
-  /**
-   * Reverts the dispatch mark when the executor reports that it refused the command before any side effect.
-   */
-  static void notStarted() {
-    CommandControl control = current();
-    if (control != null) {
-      synchronized (control) {
-        control.dispatched = false;
-        control.actionExecuted = false;
-      }
+  private synchronized void resolve(boolean completed) {
+    if (isScriptCommand()) {
+      completedAction |= completed;
+      if (--unresolvedActions > 0) { return; }
+      completed = completedAction;
     }
-  }
-
-  static void actionCompleted() {
-    CommandControl control = current();
-    if (control != null) { control.actionExecuted = true; }
-    checkpoint("observation");
+    dispatched = completed;
+    actionExecuted = completed;
   }
 
   synchronized void retain() { pending++; }
