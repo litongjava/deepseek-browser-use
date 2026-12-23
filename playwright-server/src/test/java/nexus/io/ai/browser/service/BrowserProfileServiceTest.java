@@ -151,6 +151,25 @@ public class BrowserProfileServiceTest {
     }
   }
 
+  @Test public void taskSnapshotIncludesOnlySelectedProfileName() throws Exception {
+    PlaywrightService.SharedBrowser owner = new PlaywrightService.SharedBrowser(named,
+        ChromeBrowser.executablePath(), true, false, false, null, null, BrowserChoice.CHROME);
+    Field current = PlaywrightService.class.getDeclaredField("sharedBrowser");
+    current.setAccessible(true);
+    Object previous = current.get(null);
+    BrowserInstance task = new BrowserInstance(123L, null, null, null, null);
+    try {
+      current.set(null, owner);
+      assertFalse(PlaywrightService.taskInfo(task).containsKey("profile"));
+      owner.selectedProfile = new BrowserProfile("one", named.toString(), "Default", "named", true, null, "named");
+      Kv info = PlaywrightService.taskInfo(task);
+      assertEquals("one", info.getStr("profile"));
+      assertFalse(info.toString().contains(named.toString()));
+    } finally {
+      current.set(null, previous);
+    }
+  }
+
   @Test public void startsWithoutAProfileShareTheOpenNamedBrowser() throws Exception {
     BrowserProfile one = new BrowserProfile("one", named.toString(), "Default", "named", true, null, "named");
     PlaywrightService.SharedBrowser shared = new PlaywrightService.SharedBrowser(Path.of(one.userDataDir()),

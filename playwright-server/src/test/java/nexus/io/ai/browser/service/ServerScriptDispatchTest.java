@@ -61,6 +61,24 @@ public class ServerScriptDispatchTest {
     failure("await page.click('#go',{timeout:123,unknownOption:true})","not-started","state");
   }
 
+  @Test public void oversizedReplyReportsTheStepWithoutRepeatingOrQuotingIt() {
+    List<String> calls = new ArrayList<>();
+    Page page = (Page) Proxy.newProxyInstance(Page.class.getClassLoader(), new Class<?>[]{Page.class},
+        (proxy, method, args) -> { calls.add(method.getName()); return "x".repeat(1<<20); });
+    BrowserInstance instance = new BrowserInstance(817228L,null,page,null,null);
+    ActionService actions = new ActionService(new PlaywrightService() {
+      @Override public BrowserInstance getInstance(long id) { return instance; }
+    });
+    RespBodyVo result = actions.execute(817228L,"run_script",JSONObject.of("code",
+        "\nreturn await page.evaluate('secret-content', {private:1});"));
+    Kv data = (Kv)result.getData();
+    assertFalse(result.isOk());
+    assertEquals(List.of("evaluate"),calls);
+    assertEquals("page.evaluate",((Kv)data.get("failedStep")).getStr("method"));
+    assertEquals(2,((JSONObject)data.get("cause")).getIntValue("line"));
+    assertFalse((result.getMsg()+data).contains("secret-content"));
+  }
+
   @Test public void observationsAndRefusalsCannotClearEarlierActions() {
     String click = "await page.click('#go',{timeout:100}); ";
     failure(click+"await page.locator('body').innerText()","completed","click","locator","innerText","state");

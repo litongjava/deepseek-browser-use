@@ -63,7 +63,7 @@ final class ScriptSession {
     JSONObject result;
     try { result = exchange.run(ScriptSchema.input(params).fluentPut("timeoutMs",remainingMs()), this::step); }
     catch (RuntimeException | StackOverflowError fault) {
-      result = JSONObject.of("ok", false, "code", "SCRIPT_ERROR", "message", "Script engine stopped: " + fault.getClass().getSimpleName());
+      result = exchange.stopped(fault);
     }
     finally {
       if (binding != null && binding.externalBrowser != null) {
@@ -79,9 +79,17 @@ final class ScriptSession {
     RespBodyVo response = ok ? RespBodyVo.ok() : RespBodyVo.fail(message);
     Kv data = Kv.by("result", result.get("result")).set("logs", logs);
     if (playwright != null) { data.set("artifacts",playwright.artifacts()); }
+    if (ok && !privateState && playwright != null && !playwright.images().isEmpty()) {
+      data.set("images",playwright.images());
+    }
     data.set("vm",result.get("vm"));
     if (!ok) {
       int index = result.getIntValue("step");
+      if (result.get("cause") instanceof JSONObject cause && cause.containsKey("phase")) {
+        // A bridge failure may have occurred while encoding private data. Do not echo it through the journal.
+        steps.forEach(step -> step.set("params", "[redacted]"));
+        privateState = true;
+      }
       data.set("errorCode", exhausted ? "STEP_LIMIT" : result.getString("code")).set("failedStep",
           index > 0 && index <= steps.size() ? failed(steps.get(index-1),index)
           : Kv.by("step", steps.size()+1).set("method", "script"));
@@ -135,6 +143,9 @@ final class ScriptSession {
       privateState |= hidden;
       if ("log".equals(kind)) { logs.add(safe(args.getString("values"))); }
       else if ("playwright".equals(kind)) {
+        if (privateState && method.endsWith(".screenshot")) {
+          throw new IllegalArgumentException("Screenshots are disabled for sensitive scripts");
+        }
         BrowserInstance instance = browser.getInstance(id);
         if (instance == null) { throw new IllegalStateException("No page for this task; start or attach first"); }
         if (method.equals("page.close") && instance.externalBrowser!=null) { throw new IllegalArgumentException("Cannot close an externally owned page; detach the task instead"); }
@@ -195,6 +206,7 @@ final class ScriptSession {
     if (binding!=null) { throw new IllegalStateException("Task was replaced; start a new script for the new browser"); }
     binding=instance;
     playwright=new PlaywrightCall(() -> instance.page,instance.pages::contains,()->browser.openPage(instance),id,this::remainingMs);
+    playwright.screenshotOptions(params.getBooleanValue("temporaryScreenshots"),params.getBooleanValue("attachImages"));
     CommandControl owner=CommandControl.current();
     events=new ScriptEvents(exchange,playwright,instance.scriptDialogPages,()->CommandControl.current()==owner);
     if (instance.externalBrowser != null) {
@@ -235,6 +247,7 @@ final class ScriptSession {
       }
     }
     long start = System.currentTimeMillis();
+    if (privateState) { args.put("sensitive",true); }
     RespBodyVo result = commands.executeScriptStep(this,id,method,args);
     String envelope = JSONObject.of("id",id,"method",method,"responseMode","compact","params",JSONObject.of("sensitive",true)).toJSONString();
     ResponseFormatter.format(result,envelope);

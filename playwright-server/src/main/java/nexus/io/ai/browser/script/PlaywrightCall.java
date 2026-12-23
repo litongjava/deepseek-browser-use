@@ -20,8 +20,24 @@ public final class PlaywrightCall {
   static final int ACTION_MS=6500;
   private final List<JSONObject> artifacts = new ArrayList<>();
   public List<JSONObject> artifacts() { return List.copyOf(artifacts); }
+  private final Deque<JSONObject> images = new ArrayDeque<>();
+  private boolean attachImages;
+  boolean temporaryScreenshots;
+  public void screenshotOptions(boolean temporary, boolean attach) {
+    temporaryScreenshots=temporary;
+    attachImages=attach;
+  }
+  public List<JSONObject> images() { return List.copyOf(images); }
+  void image(byte[] bytes,String type,String digest) {
+    if (!attachImages || bytes.length==0 || bytes.length>4*1024*1024) { return; }
+    if (images.size()==2) { images.removeFirst(); }
+    images.addLast(JSONObject.of("mimeType","image/"+type,"size",bytes.length,"sha256",digest,
+        "data",Base64.getEncoder().encodeToString(bytes)));
+  }
   private final List<Object> handles = new ArrayList<>();
   private final IdentityHashMap<Object,Integer> ids = new IdentityHashMap<>();
+  private final IdentityHashMap<Object,Object> locatorFrames = new IdentityHashMap<>();
+  private final IdentityHashMap<Page,Double> readTimeouts = new IdentityHashMap<>();
   private final Set<Object> decisions=Collections.newSetFromMap(new IdentityHashMap<>());
   void finishCallback(Object value) {
     if (decisions.remove(value)) { return; }
@@ -141,9 +157,23 @@ public final class PlaywrightCall {
     if (name.equals("json")) { return pack(JSON.parse((String)PlaywrightArguments.invoke(this,receiver,api,"text",new JSONArray()))); }
     args=actionOptions(receiver,name,args);
     boolean read=Set.of("page","locator","frame","frameLocator","elementHandle").contains(group) && READS.contains(name);
-    Object result=PlaywrightArguments.invoke(this,receiver,api,PlaywrightSurface.ALIASES.getOrDefault(name,name),args,
-        read ? () -> {} : dispatch);
-    if (receiver instanceof Page p && name.equals("setDefaultTimeout")) { explicitDefaults.add(p); }
+    Object result;
+    if (receiver instanceof Locator loc && DocumentRead.supports(name,args)) {
+      result=DocumentRead.run(this,loc,locatorFrames.get(loc),name,args,readTimeouts,remainingMs.getAsLong());
+    } else {
+      result=PlaywrightArguments.invoke(this,receiver,api,PlaywrightSurface.ALIASES.getOrDefault(name,name),args,
+          read ? () -> {} : dispatch);
+    }
+    if (result instanceof Locator || result instanceof List<?> && name.equals("all")) {
+      Object frame=receiver instanceof Frame || receiver instanceof FrameLocator ? receiver : locatorFrames.get(receiver);
+      if (frame!=null) {
+        if (result instanceof List<?> list) { list.forEach(item -> locatorFrames.put(item,frame)); }
+        else { locatorFrames.put(result,frame); }
+      }
+    }
+    if (receiver instanceof Page p && name.equals("setDefaultTimeout")) {
+      explicitDefaults.add(p); readTimeouts.put(p,args.getDoubleValue(0));
+    }
     return pack(result);
   }
 

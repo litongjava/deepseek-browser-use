@@ -57,7 +57,7 @@ public class CommandTable {
   private static final Map<String, Executor> TABLE = new LinkedHashMap<>();
 
   static {
-    put("run_script", "code:string! args:object state:boolean failureScreenshot:boolean timeoutMs:integer", (svc, id, a) ->
+    put("run_script", "code:string! args:object state:boolean failureScreenshot:boolean temporaryScreenshots:boolean attachImages:boolean timeoutMs:integer", (svc, id, a) ->
         RespBodyVo.fail("run_script requires a top-level command controller"));
     put("attach", "endpoint:string! targetId:string url:string replace:boolean", (svc, id, a) -> {
       String endpoint = reqStr(a, "endpoint");

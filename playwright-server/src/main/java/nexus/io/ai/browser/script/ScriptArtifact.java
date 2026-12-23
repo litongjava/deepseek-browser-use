@@ -6,6 +6,7 @@ import java.io.File;
 import java.nio.file.*;
 import java.util.UUID;
 import nexus.io.ai.browser.service.PlaywrightService;
+import nexus.io.ai.browser.service.TemporaryScreenshots;
 import nexus.io.ai.browser.upload.UploadStore;
 
 final class ScriptArtifact {
@@ -17,8 +18,23 @@ final class ScriptArtifact {
     String file=name==null?UUID.randomUUID()+"."+suffix:name instanceof String s?s:"";
     Path root=PlaywrightService.dataDir(task).toAbsolutePath().normalize();
     Path dest=destination(root,file,suffix);
+    boolean screenshot=method.equals("screenshot");
+    boolean temporary=screenshot && (name==null || scope.temporaryScreenshots);
+    if (screenshot && opts.containsKey("temporary")) {
+      if (!(opts.remove("temporary") instanceof Boolean flag)) { throw new IllegalArgumentException("temporary must be boolean"); }
+      temporary=flag;
+    }
+    if (temporary) { dest=root.resolve("dsb-"+UUID.randomUUID()+"."+suffix); }
     byte[] bytes=(byte[])PlaywrightArguments.invoke(scope,target,api,method,JSONArray.of(opts),dispatch);
-    return write(root,dest,bytes);
+    JSONObject receipt=write(root,dest,bytes);
+    if (screenshot) {
+      receipt.put("temporary",temporary);
+      if (temporary) {
+        receipt.put("managed",TemporaryScreenshots.mark(Path.of(receipt.getString("path")),bytes));
+      }
+      scope.image(bytes,suffix,receipt.getString("sha256"));
+    }
+    return receipt;
   }
 
   static Path destination(Path root,String file,String suffix) {

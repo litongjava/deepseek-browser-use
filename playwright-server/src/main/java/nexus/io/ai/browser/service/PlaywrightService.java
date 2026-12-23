@@ -882,7 +882,7 @@ public class PlaywrightService {
       pendingRecorderMode.remove();
     }
     INSTANCES.put(taskId, instance);
-    // 顺带做一次运行期产物的过期清理(browser.data.retentionDays>0 才生效,且每小时最多一次)。
+    // Sweep only marked temporary screenshots, at most once an hour.
     // 放在 start 里是因为它是唯一「一定会发生、又不在关键路径上」的时机:清理失败不影响任务。
     try {
       pruneExpiredArtifacts();
@@ -2100,6 +2100,9 @@ public class PlaywrightService {
     SharedBrowser owner = inst.externalBrowser == null ? browserOf(inst) : null;
     if (owner != null) {
       info.set("headless", owner.headless).set("display", owner.display);
+      if (owner.selectedProfile != null) {
+        info.set("profile", owner.selectedProfile.name());
+      }
     }
     return info;
   }
@@ -3996,26 +3999,8 @@ public class PlaywrightService {
     return Paths.get(DATA_DIR, String.valueOf(taskId));
   }
 
-  /**
-   * 运行期产物的保留天数(0 = 不清理,默认 0)
-   *
-   * <p>
-   * <b>为什么要有个清理开关</b>:每次「可能改变页面」的命令都会落一张截图,实测一台机器上很快就是
-   * {@code data/} 下 66 个任务目录 / 3167 张 PNG / 约 393 MB,而且**没有任何自动回收** ——
-   * 平台的 {@code cleanup} 命令默认还是 dryRun,没人会记得去点。
-   *
-   * <p>
-   * 默认仍然是 <b>0(不清理)</b>:截图与同名结构化文本是排查证据,自动删别人的证据比占点磁盘更糟。
-   * 需要时把它设成天数(例如 7),{@code start} 时会顺带清理一次(每小时最多一次)。
-   *
-   * <p>
-   * 只在本服务<b>自己生成的文件名</b>上生效(见 {@link #ARTIFACT_NAME}),用户手动放进
-   * {@code data/<id>/} 的任何文件都不会被碰。
-   */
+  /** Only marked temporary screenshots qualify; never infer ownership from a filename. */
   public static final String KEY_DATA_RETENTION_DAYS = "browser.data.retentionDays";
-
-  /** 本服务在 data/&lt;id&gt;/ 下生成的文件名:&lt;seq&gt;.png（截图）、&lt;seq&gt;.txt（同刻结构化文本）、shot-&lt;n&gt;.png（手动截图） */
-  private static final Pattern ARTIFACT_NAME = Pattern.compile("^(\\d+\\.(png|txt)|shot-\\d+\\.png)$");
 
   /** 运行期产物清理的节流:每小时最多扫一次 */
   private static final long PRUNE_INTERVAL_MS = 3_600_000L;
@@ -4026,60 +4011,18 @@ public class PlaywrightService {
     return configured <= 0 ? 0 : configured.intValue();
   }
 
-  /**
-   * 清掉超过保留期的截图与结构化文本
-   *
-   * <p>
-   * 判据只有两条:①文件名是本服务生成的那三种;②最后修改时间早于保留期。**不递归删目录里别的文件**,
-   * 也不删非空目录 —— 这一条是有意的:data/&lt;id&gt;/ 里可能有用户自己放进去的产物(pdf 导出、
-   * 手工保存的图),按目录整删会把它们一起带走。
-   *
-   * @return 删掉的文件数;未开启或没到节流窗口时返回 0
-   */
+  private static boolean activeTask(long task) {
+    return INSTANCES.containsKey(task) || CommandControl.active(task);
+  }
+
   static int pruneExpiredArtifacts() {
-    int days = dataRetentionDays();
-    if (days <= 0) {
-      return 0;
-    }
     long now = System.currentTimeMillis();
     long last = LAST_PRUNE_AT.get();
     if (now - last < PRUNE_INTERVAL_MS || !LAST_PRUNE_AT.compareAndSet(last, now)) {
       return 0;
     }
-    long cutoff = now - days * 86_400_000L;
-    int removed = 0;
-    Path root = Paths.get(DATA_DIR);
-    if (!Files.isDirectory(root)) {
-      return 0;
-    }
-    try (java.util.stream.Stream<Path> dirs = Files.list(root)) {
-      for (Path dir : dirs.filter(Files::isDirectory).toList()) {
-        try (java.util.stream.Stream<Path> files = Files.list(dir)) {
-          for (Path file : files.toList()) {
-            String name = file.getFileName().toString();
-            if (!ARTIFACT_NAME.matcher(name).matches()) {
-              continue;
-            }
-            try {
-              if (Files.getLastModifiedTime(file).toMillis() < cutoff) {
-                Files.deleteIfExists(file);
-                removed++;
-              }
-            } catch (IOException ignored) {
-              // 删不掉(占用/权限)就跳过:清理失败不该让 start 出问题
-            }
-          }
-        } catch (IOException ignored) {
-          // 同上
-        }
-      }
-    } catch (IOException ignored) {
-      return removed;
-    }
-    if (removed > 0) {
-      log.info("已清理 {} 个超过 {} 天的运行期产物(截图/结构化文本)", removed, days);
-    }
-    return removed;
+    long cutoff = now - Math.max(1, dataRetentionDays()) * 86_400_000L;
+    return TemporaryScreenshots.sweep(Paths.get(DATA_DIR), cutoff, 0, false, PlaywrightService::activeTask).getInt("deletedFiles");
   }
 
   /**
@@ -4114,8 +4057,7 @@ public class PlaywrightService {
       return data;
     }
     try {
-      Files.createDirectories(png.getParent());
-      Files.write(png, result.bytes());
+      TemporaryScreenshots.write(png, result.bytes());
       data.set("screenshot", "/" + DATA_DIR + "/" + inst.id + "/" + seq + ".png")
           .set("screenshot_path", png.toAbsolutePath().toString());
     } catch (IOException error) {
@@ -4428,6 +4370,10 @@ public class PlaywrightService {
     int keep = keepLatest == null ? 0 : Math.max(0, keepLatest);
     // 删文件是不可逆的:默认只预演,要真删必须显式关掉
     boolean preview = dryRun == null || dryRun;
+    if ("screenshots".equals(target)) {
+      Kv shots = TemporaryScreenshots.sweep(Paths.get(DATA_DIR), cutoff, keep, preview, PlaywrightService::activeTask);
+      return RespBodyVo.ok(shots.set("dryRun", preview).set("scope",target).set("keepLatest",keep).set("cutoff",cutoff));
+    }
     Kv report = new Kv();
     long[] totals = new long[] {0, 0};
     List<String> notes = new ArrayList<>();
@@ -10231,7 +10177,8 @@ public class PlaywrightService {
       data.set("size", shot.bytes().length);
       try {
         if (target != null && !target.isEmpty()) {
-          ensureParent(target); Files.write(Paths.get(target), shot.bytes());
+          if (path == null || path.isEmpty()) { TemporaryScreenshots.write(Paths.get(target), shot.bytes()); }
+          else { ensureParent(target); Files.write(Paths.get(target), shot.bytes(), java.nio.file.StandardOpenOption.CREATE_NEW); }
           data.set("path", target).set("url", shotUrl(inst, target));
         }
         if (wantInline) data.set("base64", Base64.getEncoder().encodeToString(shot.bytes())).set("inline", true);
@@ -10253,7 +10200,7 @@ public class PlaywrightService {
     Path candidate;
     do {
       candidate = directory.resolve("shot-" + sequence.incrementAndGet() + ".png");
-    } while (Files.exists(candidate));
+    } while (Files.exists(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS));
     return candidate.toString();
   }
 
@@ -10363,8 +10310,8 @@ public class PlaywrightService {
         data.set(resolved.describe());
       }
       if (file != null && !file.isEmpty()) {
-        ensureParent(file);
-        Files.write(Paths.get(file), bytes);
+        if (path == null || path.isEmpty()) { TemporaryScreenshots.write(Paths.get(file), bytes); }
+        else { ensureParent(file); Files.write(Paths.get(file), bytes, java.nio.file.StandardOpenOption.CREATE_NEW); }
         data.set("path", file);
         data.set("url", shotUrl(inst, file));
       }
@@ -12180,8 +12127,7 @@ public class PlaywrightService {
       if (inst == null) {
         return notFound(browserId);
       }
-      String shotPath = defaultShotPath(inst);
-      RespBodyVo shot = elementScreenshot(inst, index, selector, shotPath, Boolean.FALSE, frame);
+      RespBodyVo shot = elementScreenshot(inst, index, selector, null, Boolean.FALSE, frame);
       if (!shot.isOk()) {
         return shot;
       }

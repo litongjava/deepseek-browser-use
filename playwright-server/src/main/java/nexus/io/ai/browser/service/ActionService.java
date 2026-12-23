@@ -898,7 +898,15 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
     // 人还没看到请求就已经过期,而回执里一个字都没提。
     TrackedArgs args = new TrackedArgs(params);
     args.getLong("commandTimeoutMs");
-    args.getBoolean("sensitive");
+    boolean sensitive = Boolean.TRUE.equals(args.getBoolean("sensitive"));
+    if (sensitive) {
+      if (method.equals("screenshot") || method.equals("get_element_screenshot")
+          || (method.equals("ocr_image") && (args.getString("path")==null || args.getString("path").isBlank()))
+          || (method.equals("request_human_input") && (args.containsKey("index") || args.containsKey("selector") || args.containsKey("steps")))) {
+        return RespBodyVo.fail(403, "Screenshots are disabled for sensitive commands");
+      }
+      if (method.equals("get_browser_state")) { args.put("screenshot",false); }
+    }
     JSONObject expectation = args.getJSONObject("expect");
     String readback = args.getString("readback");
     JSONObject precondition = args.getJSONObject("precondition");
@@ -1013,7 +1021,7 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
         }
         result.setData(detail);
       }
-      attachCapture(result, id, method);
+      if (!sensitive) { attachCapture(result, id, method); }
       if (result.getData() instanceof Kv data) {
         Kv metrics = data.get("retryBudget") instanceof Kv existing ? existing : new Kv();
         metrics.set("attempts", commandBudget.retries() + 1).set("retries", commandBudget.retries())
@@ -1374,6 +1382,10 @@ static final Set<String> LONG_RUNNING = CommandFlags.namesWith(CommandFlags.Flag
               result = RespBodyVo.fail("批量接口不支持嵌套调用 commands");
             } else {
               JSONObject args = only.getJSONObject(cmdName);
+              if (params.getBooleanValue("sensitive")) {
+                args = args == null ? new JSONObject() : new JSONObject(args);
+                args.put("sensitive",true);
+              }
               result = execute(browserId, cmdName, args == null ? new JSONObject() : args);
             }
           }

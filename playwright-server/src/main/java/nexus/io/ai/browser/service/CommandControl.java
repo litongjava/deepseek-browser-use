@@ -46,6 +46,7 @@ public final class CommandControl {
   }
 
   static CommandControl current() { return CURRENT.get(); }
+  static synchronized boolean active(long taskId) { return ACTIVE.containsKey(taskId); }
   boolean isScriptCommand() { return "run_script".equals(method); }
   boolean owns(Long id, ScriptSession session) { return id != null && id.equals(taskId) && script == session; }
   static void bind(CommandControl control) {

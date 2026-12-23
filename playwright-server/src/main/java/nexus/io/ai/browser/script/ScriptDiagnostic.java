@@ -12,6 +12,39 @@ import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 
 public final class ScriptDiagnostic {
+  static int lines(JSONObject input) {
+    return input.get("code") instanceof String code ? (int)code.lines().count() : 0;
+  }
+
+  // Never include exception text, a raw stack, user-supplied method names or argument values.
+  static JSONObject stopped(Throwable error,String phase,JSONObject request,int lines) {
+    String type=error.getClass().getSimpleName();
+    JSONObject cause=JSONObject.of("type",type,"phase",phase);
+    String message="Script engine stopped: "+type+" during "+phase;
+    if (error instanceof IllegalArgumentException && "Script message exceeds 1 MiB".equals(error.getMessage())) {
+      cause.put("reason","message_too_large");
+      message+=" (script message exceeds 1 MiB)";
+    }
+    if (request!=null) {
+      if (request.get("method") instanceof String method && method.length()<=128) {
+        int dot=method.indexOf('.');
+        if (dot>0 && PlaywrightSurface.NAMES.getOrDefault(method.substring(0,dot),Collections.emptySortedSet())
+            .contains(method.substring(dot+1)) || ScriptSchema.SCHEMA.stream().anyMatch(row -> method.equals(row.getStr("method")))) {
+          cause.put("method",method); message+=" at "+method;
+        }
+      }
+      if (request.get("line") instanceof Integer line && line>=1 && line<=lines) {
+        cause.put("line",line); message+=" line "+line;
+      }
+      if (request.get("params") instanceof JSONObject params && params.get("args") instanceof JSONArray args) {
+        List<String> types=args.stream().limit(12).map(arg -> arg==null ? "null" : arg instanceof String ? "string"
+            : arg instanceof Number ? "number" : arg instanceof Boolean ? "boolean" : arg instanceof List ? "array" : "object").toList();
+        cause.put("argumentTypes",types); message+=" arguments "+types;
+      }
+    }
+    return JSONObject.of("ok",false,"code","SCRIPT_ERROR","message",message,"cause",cause);
+  }
+
   private static final String MASK="[redacted]";
   private static final Pattern QUERY=Pattern.compile("([?&#])([^\\s=&#?]+)=([^&#\\s]*)");
   private static final Pattern USER_INFO=Pattern.compile("(https?://)[^/@\\s]+@",Pattern.CASE_INSENSITIVE);
@@ -96,6 +129,7 @@ public final class ScriptDiagnostic {
 
   /** A fixed word for why a page call failed. It never contains page or argument text, so sensitive scripts may return it. */
   public static String reason(RuntimeException error) {
+    if (error instanceof DocumentRead.Changed) { return "page_changed"; }
     String text=error.getMessage()==null?"":error.getMessage();
     if (error.getCause() instanceof AssertionError) { return "expectation_not_met"; }
     if (text.contains("strict mode violation")) { return "several_matches"; }

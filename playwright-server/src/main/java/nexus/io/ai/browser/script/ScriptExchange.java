@@ -13,6 +13,11 @@ public final class ScriptExchange {
   private Call active;
   private volatile boolean closed;
   private Function<JSONObject,JSONObject> dispatch;
+  private int lines;
+
+  public JSONObject stopped(Throwable error) {
+    return ScriptDiagnostic.stopped(error,"dispatch",active==null ? null : active.request,lines);
+  }
   private record Event(Runnable deliver,Runnable discard) {}
   private final LinkedBlockingQueue<Event> pending=new LinkedBlockingQueue<>(256);
 
@@ -53,10 +58,11 @@ public final class ScriptExchange {
 
   public JSONObject run(JSONObject input, Function<JSONObject,JSONObject> execute) {
     dispatch=execute;
+    lines=ScriptDiagnostic.lines(input);
     Thread guest = Thread.ofPlatform().daemon().name("browser-script-quickjs").unstarted(() -> {
       JSONObject result;
       try { result = ScriptVM.execute(input,this::fromGuest); }
-      catch (RuntimeException | StackOverflowError e) { result = JSONObject.of("ok",false,"code","SCRIPT_ERROR","message","Script engine stopped: "+e.getClass().getSimpleName()); }
+      catch (RuntimeException | StackOverflowError e) { result = ScriptDiagnostic.stopped(e,"engine",null,lines); }
       if (!closed) { calls.offer(new Call(null,CompletableFuture.completedFuture(result))); }
     });
     guest.start();

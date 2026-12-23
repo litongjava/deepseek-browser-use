@@ -8,7 +8,9 @@ function installBindings(input, hostStep, suggest) {
   const send = packet => JSON.parse(hostStep(JSON.stringify(packet)));
   const invoke = (kind, method, params) => {
     if (handling) throw new Error('Only route.fulfill/abort/continue may be called in a route callback');
-    let reply = send({kind,method,params});
+    const frame = String(new Error().stack || '').split('\n').find(s => /^\s*at .*<input>:\d+/.test(s));
+    const line = Number(/<input>:(\d+)/.exec(frame || '')?.[1]) - 2;
+    let reply = send({kind,method,params,line:line>0 ? line : undefined});
     if (!reply.event) return finish(reply);
     return (async () => {
       let failure;

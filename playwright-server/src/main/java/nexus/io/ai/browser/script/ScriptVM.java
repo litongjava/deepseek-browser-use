@@ -63,6 +63,9 @@ public final class ScriptVM {
   private static final class Slot {
     String init;
     JSONObject completed;
+    JSONObject request;
+    int replyStep;
+    String phase="input";
     Function<JSONObject,JSONObject> step;
     final long start=System.nanoTime();
     final Engine engine;
@@ -83,8 +86,20 @@ public final class ScriptVM {
         .addVoidToString("input", () -> init)
         .addStringToString("timer", this::timer)
         .addStringToString("suggest", ScriptVM::suggest)
-        .addStringToString("step", json -> bounded(step.apply(JSONObject.parseObject(bounded(json))).toJSONString(JSONWriter.Feature.WriteMapNullValue)))
+        .addStringToString("step", json -> {
+          phase="request";
+          request=JSONObject.parseObject(bounded(json));
+          phase="dispatch";
+          JSONObject reply=step.apply(request);
+          phase="reply";
+          replyStep=reply.getIntValue("step");
+          String text=bounded(reply.toJSONString(JSONWriter.Feature.WriteMapNullValue));
+          request=null;
+          phase="engine";
+          return text;
+        })
         .addStringToVoid("complete", json -> {
+          phase="result";
           if (completed != null) { throw new IllegalStateException("Script already completed"); }
           completed = JSONObject.parseObject(bounded(json));
         }).build();
@@ -124,6 +139,7 @@ public final class ScriptVM {
     try (Engine engine=slot.engine) {
       slot.deadline=start+Math.min(900000,input.getLongValue("timeoutMs",300000))*1_000_000L;
       slot.init=bounded(input.toJSONString()); slot.step=step;
+      slot.phase="engine";
       engine.exec(slot.program);
       // exec drains Promise jobs. Only resume a timer if the top-level script is still pending afterwards.
       if (slot.completed==null) {
@@ -137,6 +153,10 @@ public final class ScriptVM {
       }
       slot.completed.put("vm",JSONObject.of("acquireMs",acquired,"engineBuildMs",slot.engineMs,"bindingsMs",slot.bindingsMs,"guestAndStepsMs",ms(start)-acquired));
       return slot.completed;
+    } catch (IllegalArgumentException error) {
+      JSONObject failure=ScriptDiagnostic.stopped(error,slot.phase,slot.request,ScriptDiagnostic.lines(input));
+      if ("reply".equals(slot.phase) && slot.replyStep>0) { failure.put("step",slot.replyStep); }
+      return failure;
     }
   }
 }
