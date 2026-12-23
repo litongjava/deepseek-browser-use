@@ -32,6 +32,9 @@ Commands: start, close, health, server, diagnose, upload, version, help, script
 Local evidence only (no browser request): last, history, report
 Browser actions run inside the server. Discover bindings with:
   dsb -e 'return browserUse.help()' --raw
+Navigation: dsb -e 'await page.goto(browserUse.args.url)' --arg url=https://example.org
+Android: start --adb SERIAL --package PKG --list-targets, then select --target-id or exact --url (not navigation).
+Page globals: dsb -e 'return await page.evaluate(() => document.title)'
 
 Global options (before or after the command): --id ID, --base-url URL, --timeout SEC, --summary, --raw, --select EXPR,
                 --out FILE, --sensitive, --no-record, --help, --version

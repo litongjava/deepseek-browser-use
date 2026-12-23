@@ -50,7 +50,9 @@ Object.defineProperty(globalThis, '__dsbTimerTick', {value: () => {
     Promise.resolve(next.fn(...next.args)).catch(fail);
   } catch (error) { fail(error); }
 }});
-for (const [key,expr] of Object.entries({location:'location.href',document:'document.title',window:'window.innerWidth'})) {
+for (const [key,expr] of Object.entries({location:'location.href',document:'document.title',window:'window.innerWidth',
+    navigator:'navigator.userAgent',localStorage:'localStorage.length',sessionStorage:'sessionStorage.length',
+    history:'history.length',screen:'screen.width'})) {
   const hint=()=>{ throw Error(`${key} is a page global; use await page.evaluate(() => ${expr})`); };
   Object.defineProperty(globalThis,key,{get:hint,set:hint});
 }

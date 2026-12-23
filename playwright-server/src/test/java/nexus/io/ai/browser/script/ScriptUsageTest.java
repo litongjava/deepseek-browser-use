@@ -157,6 +157,16 @@ public class ScriptUsageTest {
         "https://example.com/b?x=1&q=a+b#h","{\"u\":\"http://a.com/\"}","a=1%262"),result.getJSONArray("result"));
   }
 
+  @Test public void pageGlobalHintsDoNotDispatch() {
+    for (String name:List.of("location","document","window","navigator","localStorage","sessionStorage","history","screen")) {
+      JSONObject result=ScriptVM.execute(ScriptSchema.input(JSONObject.of("code","return "+name)),req -> {
+        throw new AssertionError("Unexpected page access");
+      });
+      assertFalse(result.getBooleanValue("ok"));
+      assertTrue(result.toString(),result.getString("message").contains("page.evaluate(() => "+name));
+    }
+  }
+
   @Test public void failuresReportTheScriptLineWithoutTheMessage() {
     java.util.function.Function<String,JSONObject> cause=code -> ScriptVM.execute(ScriptSchema.input(
         JSONObject.of("code",code,"args",JSONObject.of("p","hunter2"))),req -> JSONObject.of("ok",true)).getJSONObject("cause");
