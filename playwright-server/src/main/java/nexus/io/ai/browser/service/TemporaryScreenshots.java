@@ -32,7 +32,7 @@ public final class TemporaryScreenshots {
     return attrs;
   }
 
-  static void write(Path file,byte[] bytes) throws IOException {
+  static boolean write(Path file,byte[] bytes) throws IOException {
     Path task=file.getParent();
     for (Path dir:List.of(task.getParent(),task)) {
       if (!Files.isDirectory(dir,NOFOLLOW_LINKS)) {
@@ -43,16 +43,20 @@ public final class TemporaryScreenshots {
       }
     }
     Files.write(file,bytes,StandardOpenOption.CREATE_NEW);
-    mark(file,bytes);
+    return mark(file,bytes);
   }
 
   public static boolean mark(Path file,byte[] bytes) {
     try {
       BasicFileAttributes attrs=attributes(file);
       UserDefinedFileAttributeView view=Files.getFileAttributeView(file,UserDefinedFileAttributeView.class,NOFOLLOW_LINKS);
-      if (view==null || attrs.size()!=bytes.length) { return false; }
+      if (view==null || attrs.size()!=bytes.length || !NAME.matcher(file.getFileName().toString()).matches()) { return false; }
+      try (DirectoryStream<Path> entries=Files.newDirectoryStream(file.getParent())) {
+        if (!(entries instanceof SecureDirectoryStream<?>)) { return false; }
+      }
       byte[] value=(identity(file,attrs)+UploadStore.sha256(bytes)).getBytes(StandardCharsets.UTF_8);
-      return view.write(MARK,ByteBuffer.wrap(value))==value.length;
+      return value.length<=4096 && view.write(MARK,ByteBuffer.wrap(value))==value.length
+          && matches(file,attributes(file));
     } catch (IOException | RuntimeException unsupported) { return false; }
   }
 

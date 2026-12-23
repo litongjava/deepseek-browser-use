@@ -5,8 +5,11 @@ import com.alibaba.fastjson2.JSONObject;
 import com.jfinal.kit.Kv;
 import com.microsoft.playwright.Page;
 import java.lang.reflect.Proxy;
+import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.*;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.UserDefinedFileAttributeView;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import nexus.io.model.body.RespBodyVo;
@@ -16,12 +19,32 @@ import org.junit.rules.TemporaryFolder;
 
 public class TemporaryScreenshotsTest {
   @Rule public TemporaryFolder folder=new TemporaryFolder();
+  @Rule public TemporaryFolder buildFolder=new TemporaryFolder(Path.of("target").toFile());
+
+  private static boolean supportsCleanup(Path root) throws IOException {
+    Path probe=Files.createTempFile(root,"probe",null);
+    try (DirectoryStream<Path> entries=Files.newDirectoryStream(root)) {
+      UserDefinedFileAttributeView view=Files.getFileAttributeView(probe,UserDefinedFileAttributeView.class,LinkOption.NOFOLLOW_LINKS);
+      if (!(entries instanceof SecureDirectoryStream<?>) || view==null) { return false; }
+      return view.write("probe",ByteBuffer.wrap(new byte[]{1}))==1 && view.list().contains("probe");
+    } catch (IOException | UnsupportedOperationException unavailable) { return false; }
+    finally { Files.delete(probe); }
+  }
 
   @Test public void onlyMarkedUnchangedExpiredFilesOfInactiveTasksQualify() throws Exception {
-    Path root=folder.newFolder("data").toPath(), task=root.resolve("123");
+    checkCleanup(folder.newFolder("data").toPath());
+  }
+
+  @Test public void cleanupOnBuildFilesystem() throws Exception {
+    checkCleanup(buildFolder.newFolder("data").toPath());
+  }
+
+  private static void checkCleanup(Path root) throws Exception {
+    boolean managed=supportsCleanup(root);
+    Path task=root.resolve("123");
     Path old=task.resolve("1.png"), replaced=task.resolve("2.png"), edited=task.resolve("3.png");
     byte[] shot={1,2,3};
-    TemporaryScreenshots.write(old,shot);
+    assertEquals(managed,TemporaryScreenshots.write(old,shot));
     TemporaryScreenshots.write(replaced,shot);
     Files.delete(replaced);
     Files.write(replaced,shot);
@@ -34,11 +57,12 @@ public class TemporaryScreenshotsTest {
     assertEquals(0,(int)TemporaryScreenshots.sweep(root,0,0,false,id->false).getInt("deletedFiles"));
     assertEquals(0,(int)TemporaryScreenshots.sweep(root,Long.MAX_VALUE,0,false,id->id==123).getInt("deletedFiles"));
     Kv preview=TemporaryScreenshots.sweep(root,Long.MAX_VALUE,0,true,id->false);
-    assertEquals(1,(int)preview.getInt("deletedFiles"));
+    assertEquals(managed?1:0,(int)preview.getInt("deletedFiles"));
     assertTrue(Files.exists(old));
     Kv result=TemporaryScreenshots.sweep(root,Long.MAX_VALUE,0,false,id->false);
-    assertEquals(3L,result.get("freedBytes"));
-    assertFalse(Files.exists(old));
+    assertEquals(managed?3L:0L,result.get("freedBytes"));
+    assertEquals(!managed,Files.exists(old));
+    if (!managed) { assertArrayEquals(shot,Files.readAllBytes(old)); }
     assertTrue(Files.exists(replaced)); assertTrue(Files.exists(edited)); assertArrayEquals(shot,Files.readAllBytes(user));
   }
 
