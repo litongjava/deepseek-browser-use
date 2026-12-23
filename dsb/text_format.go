@@ -484,6 +484,9 @@ func formatAttachText(response *Response, compact bool) string {
 	page := objGet(browser, "page")
 	attachment := objGet(browser, "attachment")
 	parts := []string{fmt.Sprintf("attach OK %dms", response.ElapsedMs)}
+	if replaced, ok := objGet(data, "replaced").(bool); ok {
+		parts = append(parts, fmt.Sprintf("replaced=%t", replaced))
+	}
 	if id := objStr(data, "id"); id != "" {
 		parts = append(parts, "id="+id)
 	}

@@ -561,7 +561,22 @@ func startAndroid(client *Client, args *Args, out *Printer) (int, error) {
 	}
 	if !handled {
 		if out.Mode == "json" {
+			// Keep --select and --out paths relative to the original run_script envelope.
 			out.JSON(value)
+		} else if response.Ok() {
+			result := &Response{Envelope: objGet(response.Data(), "result"), ElapsedMs: response.ElapsedMs}
+			label := "attach"
+			if args.ListTargets {
+				label = "targets"
+			}
+			if !result.Ok() || (args.ListTargets && asArray(objGet(result.Data(), "targets")) == nil) {
+				return 0, transportErrorf("missing Android %s receipt; inspect the task before retrying", label)
+			}
+			if args.Raw && !args.Compact {
+				out.JSON(result.Envelope)
+			} else {
+				out.Response(result, label, false, 0, false, nil)
+			}
 		} else {
 			out.Response(response, args.Command, false, 0, false, nil)
 		}
