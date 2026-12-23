@@ -36,9 +36,9 @@ func launchDetached(program string, args []string, workDir string, outLog string
 	if err := command.Start(); err != nil {
 		return 0, err
 	}
-	// Release 之后 Process.Pid 会变成 -1(Unix 上),所以先取 pid
+	// Reap early exits while the launcher is still polling; signal 0 sees zombies as alive.
 	pid := command.Process.Pid
-	_ = command.Process.Release()
+	go func() { _ = command.Wait() }()
 	return pid, nil
 }
 
