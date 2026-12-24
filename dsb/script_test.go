@@ -54,3 +54,22 @@ func TestScriptFailureIsTextNotEnvelope(t *testing.T) {
 	want := "error MISSING at step 2 page.click: button missing\n1 page.goto url=about:blank ok 19ms\nstate url=about:blank title=\"Fixture\" tabs=0\nCounter\n"
 	if w.String() != want { t.Fatalf("output %q, want %q", w.String(), want) }
 }
+
+func TestScriptArgsKeepLargeIntegersExact(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		req, _ := DecodeJSON(string(b)); got = EncodeJSON(objGet(objGet(req, "params"), "args"), encCompact)
+		io.WriteString(w, `{"ok":true,"data":{"result":1}}`)
+	}))
+	defer server.Close()
+	a, err := parseArgs([]string{"--base-url", server.URL, "-e", "return 1", "--no-record",
+		"--arg", "a=725772787737866200", "--arg", "b=-9007199254740992", "--arg", "c=9007199254740991",
+		"--arg", "d=1.5", "--arg", `e={"id":[725772787737866201,7]}`, "--arg", "f=1e30"}); if err != nil { t.Fatal(err) }
+	c, err := buildClient(a); if err != nil { t.Fatal(err) }
+	var text strings.Builder
+	out := NewPrinter(a); out.Out, out.ErrOut = &text, &text
+	if code, err := cmdScript(c, a, out); code != ExitOK || err != nil { t.Fatal(code, err, text.String()) }
+	want := `{"a":"725772787737866200","b":"-9007199254740992","c":9007199254740991,"d":1.5,"e":{"id":["725772787737866201",7]},"f":1e30}`
+	if got != want { t.Fatalf("args %s, want %s", got, want) }
+}
