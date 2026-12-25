@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"os"
 	"strings"
 )
@@ -25,6 +27,21 @@ func readScript(path string) (string, error) {
 	return strings.TrimPrefix(string(b), "\ufeff"), nil
 }
 
+// exactScriptArgs passes integers beyond JavaScript's safe range as strings. As numbers they would
+// be rounded, or rejected by page.evaluate, so long IDs could not be used in a script.
+func exactScriptArgs(value Value) Value {
+	switch v := value.(type) {
+	case json.Number:
+		n, ok := new(big.Int).SetString(v.String(), 10)
+		if ok && n.CmpAbs(big.NewInt(1<<53-1)) > 0 { return v.String() }
+	case []Value:
+		for i := range v { v[i] = exactScriptArgs(v[i]) }
+	case *Obj:
+		for _, key := range v.Keys() { v.Set(key, exactScriptArgs(objGet(v, key))) }
+	}
+	return value
+}
+
 func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
 	if args.Timeout < .001 || args.Timeout > 900 || math.IsNaN(args.Timeout) || args.Index != nil {
 		return 0, usageErrorf("script requires --timeout .001..900 seconds and does not support --index")
@@ -39,6 +56,7 @@ func cmdScript(client *Client, args *Args, out *Printer) (int, error) {
 		text,err := readScript(path); if err != nil { return 0,err }
 		if alwaysTextParams[key] { vars.Set(key,text) } else { vars.Set(key,parseValue(text)) }
 	}
+	vars = exactScriptArgs(vars).(*Obj)
 	source := derefOr(args.Inline, "")
 	if args.File != nil {
 		source, err = readScript(*args.File)
