@@ -21,6 +21,9 @@ import com.microsoft.playwright.options.RequestOptions;
 
 /** Adapt JSON scalars and documented options to Playwright's typed Java overloads. */
 final class PlaywrightArguments {
+  static final String STAGED_ONLY = "setInputFiles accepts staged uploads or in-memory file payloads, not paths on this computer. "
+      + "Run `dsb upload FILE` in a shell first and pass the file name it prints";
+
   private PlaywrightArguments() {}
 
   static Pattern pattern(Object value) {
@@ -56,7 +59,8 @@ final class PlaywrightArguments {
           } else { values[i] = convert(scope, method.getGenericParameterTypes()[i], args.get(i)); }
         }
       } catch (IllegalArgumentException mismatch) {
-        failure = mismatch.getMessage();
+        // For a file name, the staged-upload advice says more than the last overload's type.
+        if (!STAGED_ONLY.equals(failure)) { failure = mismatch.getMessage(); }
         continue;
       }
       // Conversion is speculative; dispatch is not. Never try another overload after invoking the browser.
@@ -124,6 +128,6 @@ final class PlaywrightArguments {
       Path root=UploadStore.dir().toRealPath(), path=root.resolve(name).toRealPath();
       if (path.getParent().equals(root) && Files.isRegularFile(path)) { return path; }
     } catch (IOException missing) { /* Missing or not staged. */ }
-    throw new IllegalArgumentException("setInputFiles accepts staged uploads or in-memory file payloads");
+    throw new IllegalArgumentException(STAGED_ONLY);
   }
 }
