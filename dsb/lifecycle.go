@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -122,18 +125,65 @@ func healthIntField(data *Obj, key string) int {
 	return parsed
 }
 
-// findJava 找一个可用的 java 可执行文件。
+var javaVersion = regexp.MustCompile("(?m)^(?:openjdk|java) version \"([0-9]+)[.\"+-]")
+
 func findJava() (string, error) {
+	var candidates []string
 	if home := os.Getenv("JAVA_HOME"); home != "" {
-		candidate := filepath.Join(home, "bin", "java"+exeSuffix())
-		if fileExists(candidate) {
-			return candidate, nil
-		}
+		candidates = append(candidates, filepath.Join(home, "bin", "java"+exeSuffix()))
 	}
 	if found, err := exec.LookPath("java"); err == nil {
-		return found, nil
+		candidates = append(candidates, found)
 	}
-	return "", usageErrorf("找不到 java。装一个 JDK 21+,或把 java 放进 PATH,或设 JAVA_HOME")
+	if runtime.GOOS == "linux" {
+		for _, pattern := range []string{"/usr/java/*/bin/java", "/usr/lib/jvm/*/bin/java"} {
+			matches, _ := filepath.Glob(pattern)
+			candidates = append(candidates, matches...)
+		}
+	}
+	seen := make(map[string]bool)
+	for _, candidate := range candidates {
+		path, err := filepath.Abs(candidate)
+		if err != nil || seen[path] || !fileExists(path) {
+			continue
+		}
+		seen[path] = true
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		cmd := exec.CommandContext(ctx, path, "-version")
+		cmd.WaitDelay = time.Second
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if match := javaVersion.FindSubmatch(output); err == nil && match != nil {
+			if major, err := strconv.Atoi(string(match[1])); err == nil && major >= 21 {
+				return path, nil
+			}
+		}
+	}
+	return "", usageErrorf("找不到可运行的 Java 21+。请检查 JAVA_HOME 和 PATH")
+}
+
+// Only expose fixed JVM diagnostics: options, stack traces and URLs may contain secrets.
+func startupStderr(path string, before os.FileInfo) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return "stderr: " + path
+	}
+	defer f.Close()
+	start := int64(0)
+	if before != nil {
+		info, err := f.Stat()
+		if err != nil || !os.SameFile(before, info) {
+			return "stderr: " + path
+		}
+		start = before.Size()
+	}
+	data, _ := io.ReadAll(io.NewSectionReader(f, start, 16384))
+	for _, diagnostic := range []string{"UnsupportedClassVersionError", "Unable to access jarfile", "Invalid or corrupt jarfile", "Could not find or load main class", "Unrecognized VM option", "Could not create the Java Virtual Machine", "Address already in use", "OutOfMemoryError", "NoClassDefFoundError"} {
+		if strings.Contains(string(data), diagnostic) {
+			return "stderr: " + diagnostic + " (" + path + ")"
+		}
+	}
+	return "stderr: " + path
 }
 
 func exeSuffix() string {
@@ -228,6 +278,13 @@ func startBackend(repoDir string, port int, engine string, jar string, timeout f
 		os.Setenv("DISPLAY", display)
 		out.Line("DISPLAY 未设置,使用配置的 display:" + display)
 	}
+	before, statErr := os.Stat(layout.errLog())
+	stderr := func() string {
+		if statErr != nil && !os.IsNotExist(statErr) {
+			return "stderr: " + layout.errLog()
+		}
+		return startupStderr(layout.errLog(), before)
+	}
 	pid, err := launchDetached(java, arguments, repoDir, layout.outLog(), layout.errLog())
 	if err != nil {
 		return false, transportErrorf("启动后端失败:%v", err)
@@ -261,14 +318,12 @@ func startBackend(repoDir string, port int, engine string, jar string, timeout f
 		}
 		if !processAlive(pid) {
 			_ = os.Remove(layout.pidFile())
-			return false, transportErrorf("后端进程启动后很快退出(pid %d)。日志尾部:\n%s",
-				pid, tailFile(layout.outLog(), 20))
+			return false, transportErrorf("后端进程启动后很快退出(pid %d)。%s", pid, stderr())
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
 	_ = os.Remove(layout.pidFile())
-	return false, transportErrorf("后端在 %.0f 秒内没有就绪。日志尾部(%s):\n%s",
-		timeout, layout.outLog(), tailFile(layout.outLog(), 20))
+	return false, transportErrorf("后端在 %.0f 秒内没有就绪。%s", timeout, stderr())
 }
 
 // stopBackend 停掉后端:先走 HTTP shutdown(与现有 stop 脚本同序),再按进程结束。

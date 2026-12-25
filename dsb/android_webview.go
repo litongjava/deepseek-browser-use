@@ -293,14 +293,18 @@ func findWebViewDevToolsSocket(serial string, pids []string) (string, error) {
 	for _, pid := range pids {
 		wanted = append(wanted, "webview_devtools_remote_"+pid)
 	}
-	for _, line := range strings.Split(out, "\n") {
+	match := ""
+	for _, field := range strings.Fields(out) {
 		for _, socketName := range wanted {
-			if strings.Contains(line, "@"+socketName) {
-				return socketName, nil
+			if field == "@"+socketName {
+				if match != "" && match != socketName {
+					return "", &androidWebViewError{Code: ErrCodeCdpDiscoveryFailed, Message: "Multiple WebView sockets; inspect the intended process and forward its socket explicitly"}
+				}
+				match = socketName
 			}
 		}
 	}
-	return "", nil
+	return match, nil
 }
 
 func pickFreeLocalPort() (int, error) {
@@ -388,7 +392,7 @@ func probeCdpList(client *http.Client, baseURL string) (string, error) {
 	if err := json.Unmarshal(body, &items); err != nil {
 		return "", fmt.Errorf("/json/list invalid JSON: %v", err)
 	}
-	fallback := ""
+	page := ""
 	for _, item := range items {
 		ws, _ := item["webSocketDebuggerUrl"].(string)
 		ws = strings.TrimSpace(ws)
@@ -396,14 +400,14 @@ func probeCdpList(client *http.Client, baseURL string) (string, error) {
 			continue
 		}
 		if typ, _ := item["type"].(string); typ == "page" {
-			return ws, nil
-		}
-		if fallback == "" {
-			fallback = ws
+			if page != "" {
+				return "", fmt.Errorf("multiple pages without a browser endpoint; refusing to select the first")
+			}
+			page = ws
 		}
 	}
-	if fallback != "" {
-		return fallback, nil
+	if page != "" {
+		return page, nil
 	}
 	return "", fmt.Errorf("/json/list has no webSocketDebuggerUrl")
 }
@@ -517,6 +521,9 @@ func startAndroid(client *Client, args *Args, out *Printer) (int, error) {
 	}
 
 	params := ObjOf("endpoint", endpoint)
+	if args.Replace {
+		params.Set("replace", true)
+	}
 	if args.TargetID != nil {
 		params.Set("targetId", *args.TargetID)
 	}
@@ -530,6 +537,9 @@ func startAndroid(client *Client, args *Args, out *Printer) (int, error) {
 	client.AutoStart = false
 	response, err := client.Command("run_script", ObjOf("code", code, "args", params), nil, 0, "run_script")
 	if err != nil {
+		if args.Replace && cleanup != nil {
+			return 0, transportErrorf("replacement outcome unknown; verify binding before retrying, retained candidate forward tcp:%d: %v", forwardRec.Port, err)
+		}
 		if cleanup != nil {
 			cleanup()
 		}
@@ -537,6 +547,9 @@ func startAndroid(client *Client, args *Args, out *Printer) (int, error) {
 	}
 	if cleanup != nil {
 		if response.Ok() && !args.ListTargets {
+			if args.Replace && objGet(objGet(response.Data(), "result"), "ok") != true {
+				return 0, transportErrorf("replacement not confirmed; verify binding before retrying, retained candidate forward tcp:%d", forwardRec.Port)
+			}
 			saveAndroidForward(client.TaskID, forwardRec)
 		} else {
 			cleanup()
@@ -548,7 +561,22 @@ func startAndroid(client *Client, args *Args, out *Printer) (int, error) {
 	}
 	if !handled {
 		if out.Mode == "json" {
+			// Keep --select and --out paths relative to the original run_script envelope.
 			out.JSON(value)
+		} else if response.Ok() {
+			result := &Response{Envelope: objGet(response.Data(), "result"), ElapsedMs: response.ElapsedMs}
+			label := "attach"
+			if args.ListTargets {
+				label = "targets"
+			}
+			if !result.Ok() || (args.ListTargets && asArray(objGet(result.Data(), "targets")) == nil) {
+				return 0, transportErrorf("missing Android %s receipt; inspect the task before retrying", label)
+			}
+			if args.Raw && !args.Compact {
+				out.JSON(result.Envelope)
+			} else {
+				out.Response(result, label, false, 0, false, nil)
+			}
 		} else {
 			out.Response(response, args.Command, false, 0, false, nil)
 		}

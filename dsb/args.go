@@ -171,6 +171,7 @@ var subcommandSpecs = map[string][]argSpec{
 	},
 	"start": {
 		{names: []string{"--list-targets"}, dest: "list_targets", help: "List Android WebViews without attaching; requires --adb and --package"},
+		{names: []string{"--replace"}, dest: "replace", help: "Switch an external WebView only after matching --target-id or exact --url; inspect with --list-targets first"},
 		{names: []string{"--adb"}, dest: "adb", takesValue: true, metavar: "SERIAL", help: "Forward an Android WebView for this task"},
 		{names: []string{"--package"}, dest: "package", takesValue: true, metavar: "PACKAGE", help: "Android app to attach"},
 		{names: []string{"--target-id"}, dest: "target_id", takesValue: true, help: "Exact Android WebView target ID to attach (requires --adb and --package)"},
@@ -318,6 +319,7 @@ var requiredPositionals = map[string][]string{
 type Args struct {
 	ListUploads                                   bool
 	ListTargets                                   bool
+	Replace                                       bool
 	Inline                                        *string
 	ArgFiles                                      []string
 	ScriptState                                   bool
@@ -583,6 +585,9 @@ func parseArgs(argv []string) (*Args, error) {
 				spec = nil
 			}
 			if spec == nil {
+				if name == "--url" {
+					return nil, usageErrorf("--url only selects an existing Android WebView on start --adb SERIAL --package PKG; for navigation use dsb -e 'await page.goto(browserUse.args.url)' --arg url=https://example.org")
+				}
 				if args.Command == "js" && name == "--body" {
 					return nil, usageErrorf("unrecognized arguments: %s. js takes a positional SCRIPT, not --body. Use dsb js \"() => document.title\" or dsb js '@script.js'. In PowerShell, quote the entire @file argument. No request was sent.", name)
 				}
@@ -705,6 +710,17 @@ func parseArgs(argv []string) (*Args, error) {
 				return nil, usageErrorf("--fields requires unique ALIAS=PATH values")
 			}
 			seen[alias] = true
+		}
+	}
+	if args.Command == "start" {
+		if args.ListTargets && (args.Replace || args.TargetID != nil || args.TargetURL != nil) {
+			return nil, usageErrorf("--list-targets is read-only; run it separately before selecting a target")
+		}
+		if args.Replace && (args.AdbSerial == nil || args.AndroidPackage == nil || (args.TargetID == nil && args.TargetURL == nil)) {
+			return nil, usageErrorf("--replace requires --adb and --package plus --target-id or exact --url from --list-targets")
+		}
+		if (args.TargetID != nil && strings.TrimSpace(*args.TargetID) == "") || (args.TargetURL != nil && strings.TrimSpace(*args.TargetURL) == "") {
+			return nil, usageErrorf("--target-id and --url must not be blank; check --list-targets")
 		}
 	}
 	if args.Command == "attach" || args.Command == "targets" || (args.Command == "start" && (args.ListTargets || args.AdbSerial != nil || args.AndroidPackage != nil || args.TargetURL != nil || args.TargetID != nil)) {
@@ -886,6 +902,7 @@ func assignOptions(args *Args, values map[string]any, flags map[string]bool, rep
 	args.Delete = readString("delete")
 	args.ListUploads = flags["list_uploads"]
 	args.ListTargets = flags["list_targets"]
+	args.Replace = flags["replace"]
 	args.FailureScreenshot = flags["failure_screenshot"]
 	if args.Command == "upload" {
 		count := 0

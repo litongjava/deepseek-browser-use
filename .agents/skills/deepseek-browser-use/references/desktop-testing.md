@@ -52,12 +52,14 @@ dsb report --record-dir logs/agent/native-test --out report.txt --markdown repor
 用于已开启 `WebView.setWebContentsDebuggingEnabled(true)` 的 Android debug 构建（Tauri Android 或原生 WebView 应用；仅在 `BuildConfig.DEBUG` 下开启，release 包不得开启）。`dsb` 会自动查找目标进程 PID 与 `@webview_devtools_remote_<pid>`，分配空闲本地端口建立 `adb forward`，探测 `/json/version`（或 `/json/list`）后再附着，无需手动转发端口：
 
 ```powershell
-dsb --id 2001 start --adb <serial> --package <pkg> --url http://tauri.localhost/mobile/login
-dsb --id 2001 -e 'return (await browserUse.getBrowserState()).data.text' --raw
-dsb --id 2001 close
+dsb start --adb <serial> --package <pkg> --list-targets
+dsb start --adb <serial> --package <pkg> --target-id <confirmed-id> --replace
+dsb -e 'return await page.evaluate(() => ({title:document.title, origin:location.origin}))'
 ```
 
 - `--adb` 与 `--package` 必须成对传给 `start`；`start` 上的 `--url` / `--target-id` **仅用于 Android WebView 附着时挑选目标页**（普通桌面浏览器任务直接 `dsb start` 后用 `dsb -e 'await page.goto(...)'` 导航）。已有转发时，用 `browserUse.targets({endpoint})` 枚举，再用 `browserUse.attach({endpoint,targetId})` 连接。
+- 复用本任务和端口。先按标题、URL 和目标 ID 核对列表，不要默认选第一项。首次连接省略 `--replace`；仅切换本任务的外部绑定时加它，不先 close。新目标明确失败时旧绑定保留；响应不确定时先另起脚本核对页面，不重放。切换后先核对再操作。不要把带凭据的 URL 放入命令行。
+- `document`、`location`、`navigator` 和存储等页面全局变量写在 `page.evaluate` 内；脚本参数用 `--arg url=...` 传给 `browserUse.args.url`，不用 `--url`。
 - `start --adb` 按任务 ID 记录转发端口；`close` 断开连接并移除本任务的转发，不关闭手机端 App。
 - 后端初始化 Playwright driver 时会自动兼容 Android WebView 不支持 `Browser.setDownloadBehavior`（`Browser context management is not supported`）的情况，默认 10049 端口可直接同时服务桌面浏览器与 Android WebView，无需额外开启兼容端口或外部 driver。
 - 发现或转发失败时返回 `actionStatus:not-started`、`retrySafe:true`，错误码包括 `ADB_UNAVAILABLE`、`ANDROID_WEBVIEW_NOT_FOUND`、`ANDROID_WEBVIEW_DEBUG_OFF`、`ADB_FORWARD_FAILED`、`CDP_DISCOVERY_FAILED`。
