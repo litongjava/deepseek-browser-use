@@ -6,6 +6,10 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import com.alibaba.fastjson2.JSONObject;
 import com.jfinal.kit.Kv;
+import com.microsoft.playwright.ElementHandle;
+import com.microsoft.playwright.Frame;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
 import nexus.io.ai.browser.actions.registry.CommandTable;
 import nexus.io.ai.browser.handler.ResponseFormatter;
 import nexus.io.ai.browser.script.PlaywrightCall;
@@ -35,6 +39,8 @@ final class ScriptSession {
   private BrowserInstance binding;
   private final Runnable cleanup = this::closeListeners;
   private boolean privateState;
+  private Page failedPage;
+  private int failedStep;
 
   synchronized void reserve() {
     if (++spent > 200) { exhausted = true; throw new IllegalStateException("Maximum of 200 steps exceeded"); }
@@ -101,9 +107,16 @@ final class ScriptSession {
     if (!discoveryFailure && (!ok || params.getBooleanValue("state")) && !privateState && !params.getBooleanValue("sensitive")
         && browser.getInstance(id) != null && (binding==null || binding==browser.getInstance(id))) {
       CommandControl.checkpoint("script-state");
-      RespBodyVo state = commands.executeScriptStep(this,id,"get_browser_state",JSONObject.of("includeElements",false,"highlight",false,"screenshot",false));
+      // A step on another tab is explained by that tab, not by the current one.
+      boolean elsewhere = !ok && failedPage != null && result.getIntValue("step") == failedStep;
+      RespBodyVo state = elsewhere ? browser.observeTab(binding,failedPage) : null;
+      if (state == null || !state.isOk()) {
+        state = commands.executeScriptStep(this,id,"get_browser_state",JSONObject.of("includeElements",false,"highlight",false,"screenshot",false));
+      }
       if (state.isOk() && state.getData() instanceof Kv s) {
-        data.set("state", ScriptDiagnostic.state(Kv.by("tabs",s.get("tabs")).set("text",s.get("text")).set("url",s.get("url")).set("title",s.get("title"))));
+        Kv shown = Kv.by("tabs",s.get("tabs")).set("text",s.get("text")).set("url",s.get("url")).set("title",s.get("title"));
+        if (s.get("tab") != null) { shown.set("tab",s.get("tab")); }
+        data.set("state", ScriptDiagnostic.state(shown));
       }
     }
     response.setData(data);
@@ -121,6 +134,17 @@ final class ScriptSession {
     if (!result.isOk() && active != null) { data.set("failedStep", active); }
     result.setData(data);
     return result;
+  }
+
+  /** The page of a failed step when it is another open tab than the current one. */
+  private Page otherTab(Object target) {
+    if (binding == null || target == null || binding.pages.size() < 2) { return null; }
+    try {
+      Page page = target instanceof Page p ? p : target instanceof Locator l ? l.page()
+          : target instanceof Frame f ? f.page()
+          : target instanceof ElementHandle e && e.ownerFrame() != null ? e.ownerFrame().page() : null;
+      return page == null || page == binding.page || !binding.pages.contains(page) ? null : page;
+    } catch (RuntimeException unavailable) { return null; }
   }
 
   private JSONObject step(JSONObject call) {
@@ -184,6 +208,7 @@ final class ScriptSession {
           : privateState && "several_matches".equals(reason) ? ActionError.actionReason(error.getMessage(),null)
           : ScriptDiagnostic.failure(method,target,args.getJSONArray("args"),error);
       if (reason != null) { entry.set("reason",reason); }
+      failedPage = otherTab(target); failedStep = number;
       reply = JSONObject.of("ok",false,"code","SCRIPT_CALL_FAILED","message",safe(message));
       if (playwright != null && params.getBooleanValue("failureScreenshot") && !privateState) {
         CommandControl.checkpoint("script-failure-screenshot");

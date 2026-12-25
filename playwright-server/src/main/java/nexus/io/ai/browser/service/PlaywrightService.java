@@ -3938,6 +3938,21 @@ public class PlaywrightService {
   record TabInfo(int index, String title, String url, boolean current) {
   }
 
+  /**
+   * Reads one open tab for a diagnostic. The current tab, its snapshot and its element indexes stay
+   * as they are, so the text carries no index: an indexed command would act on the current tab.
+   */
+  RespBodyVo observeTab(BrowserInstance inst, Page page) {
+    try {
+      String text = frameText(DomService.getFrameState(page, false, 0, true)).replaceAll("\\[\\d+\\](?=<)", "");
+      Kv state = Kv.by("text", text).set("tabs", tabs(tabInfos(inst))).set("tab", pagesOf(inst).indexOf(page))
+          .set("url", safeUrl(page)).set("title", safeTitle(page));
+      return RespBodyVo.ok(state);
+    } catch (RuntimeException unavailable) {
+      return RespBodyVo.fail("Tab unavailable: " + briefMessage(unavailable.getMessage()));
+    }
+  }
+
   static List<TabInfo> tabInfos(BrowserInstance inst) {
     List<Page> pages = pagesOf(inst);
     List<TabInfo> infos = new ArrayList<>(pages.size());

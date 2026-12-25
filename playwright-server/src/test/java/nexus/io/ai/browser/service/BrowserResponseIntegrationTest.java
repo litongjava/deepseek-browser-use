@@ -102,6 +102,37 @@ public class BrowserResponseIntegrationTest {
     assertEquals(6,result.getInt("stepCount").intValue());
     assertEquals(base+"/",((Kv)result.get("state")).getStr("url"));
   }
+  @Test public void aFailureOnAnotherTabShowsThatTab() {
+    String open = """
+        await page.goto(browserUse.args.url);
+        const mail = await context.newPage();
+        await mail.setContent('<title>Mail</title><p>Recovery notice</p><button id=later>Later</button>');
+        """;
+    JSONObject args = JSONObject.of("url",base+"/");
+    try {
+      Kv other = (Kv) actions.execute(id,"run_script",JSONObject.of("args",args,"code",
+          open+"await mail.locator('#absent').click({timeout:300});")).getData();
+      JSONObject state = JSONObject.from(other.get("state"));
+      assertEquals(other.toString(),"Mail",state.getString("title"));
+      assertEquals(1,state.getIntValue("tab"));
+      assertTrue(state.getString("text"),state.getString("text").contains("Recovery notice"));
+      assertFalse("Indexes belong to the current tab",state.getString("text").matches("(?s).*\\[\\d+\\]<.*"));
+      assertEquals(2,state.getJSONArray("tabs").size());
+      assertEquals(base+"/",page().url());
+
+      // A failure that the script handled does not explain a later one on the current tab.
+      Kv current = (Kv) actions.execute(id,"run_script",JSONObject.of("code", """
+          await context.pages()[1].locator('#absent').click({timeout:300}).catch(() => {});
+          await page.locator('#absent').click({timeout:300});
+          """)).getData();
+      state = JSONObject.from(current.get("state"));
+      assertEquals(current.toString(),base+"/",state.getString("url"));
+      assertFalse(state.containsKey("tab"));
+    } finally {
+      BrowserInstance instance = service.getInstance(id);
+      instance.pages.stream().filter(p -> p != instance.page).toList().forEach(Page::close);
+    }
+  }
   @Test public void serverScriptCorrelatesRoutedResponseAndReadsClipboard() {
     Kv result = data(actions.execute(id,"run_script",JSONObject.of("args",JSONObject.of("url",base+"/routed"),"code", """
         const url = browserUse.args.url;
